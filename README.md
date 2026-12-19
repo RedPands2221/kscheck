@@ -1,34 +1,52 @@
-# kscheck
+# kscheck v2.0.0
 
-Zaawansowane, jednoplikowe narzędzie konsolowe (**TUI + CLI**) do diagnostyki, auto-konfiguracji i bezpiecznej naprawy **Steam / Proton** na Linuksie.
+Zaawansowane narzędzie (**Qt6/QML GUI + `curses` TUI + CLI**) do pełnej diagnostyki, aktywnych testów GPU/Steam, auto-konfiguracji i bezpiecznej naprawy **Steam / Proton** na Linuksie.
 
-Działa bez dodatkowych pakietów `pip` (wyłącznie standardowa biblioteka Python 3). Zaprojektowane z myślą o **CachyOS**, **Arch Linux**, **SteamOS / Bazzite**, **Fedora**, **Debian / Ubuntu**, **openSUSE** oraz środowiskach **KDE Plasma (Wayland / X11)**, GNOME, Hyprland i Sway.
+Zaprojektowane dla **CachyOS**, **Arch Linux**, **SteamOS / Bazzite**, **Fedora**, **Debian / Ubuntu**, **openSUSE** oraz środowisk **KDE Plasma (Wayland / X11)**, GNOME, Hyprland i Sway.
 
-> **Zakres bezpieczeństwa:** `kscheck` korzysta wyłącznie z oficjalnych mechanizmów Steam / Proton. Nie obchodzi DRM Steam, nie konfiguruje obejść (np. `Spacewar` / AppID `480`), nie uruchamia `sudo` automatycznie, nie modyfikuje `~/.bashrc` i nie usuwa danych gier (tworzy kopie zapasowe `.bak_<data>`).
+> **Bezpieczeństwo:** `kscheck` i `kscheck-gui` nigdy nie uruchamiają się jako `root`. Naprawy systemowe (`vm.max_map_count`, `nofile`, `chown` katalogów Steam, grupy `video`/`render`, pakiety Vulkan) działają **wyłącznie na żądanie użytkownika przez `pkexec` (graficzne okno hasła Polkit na KDE/Wayland) lub `sudo` w CLI**. Aplikacja nie obchodzi DRM Steam i pomija `AppID 480` (`Spacewar`) w auto-naprawie.
 
 ---
 
-## Najważniejsze funkcje
+## Co zawiera v2.0.0
 
-- **Pełnoekranowe UI konsolowe (TUI `curses`)** z 8 zakładkami, paskiem **Health Score (0–100)**, 4 motywami kolorów (`ocean`, `emerald`, `amber`, `mono`), wyszukiwaniem (`/`), sortowaniem (`s`), oknami szczegółów, podglądem logów i automatycznym fallbackiem do prostego menu (`--simple`).
-- **Auto-konfiguracja (`~/.config/kscheck/config.json`)** — wykrywa tryb instalacji Steam (`native` / `flatpak` / `snap`), biblioteki z `libraryfolders.vdf`, wersje Proton (`Proton*`, `proton-cachyos`, `compatibilitytools.d`), `Steamworks Common Redistributables` (`228980`), dystrybucję, KDE/Wayland/XWayland, powiadomienia (`notify-send` / `kdialog`) i narzędzia gamingowe (`gamemoderun`, `mangohud`, `gamescope`, `vulkaninfo`).
-- **Własny parser VDF/ACF** — bezpiecznie parsuje `libraryfolders.vdf` i `appmanifest_*.acf`, dekoduje `StateFlags` (w tym wstrzymane pobierania `512` / `1024`), wykrywa puste lub uszkodzone manifesty oraz niedokończone `steamapps/downloading/<ID>`.
-- **Inteligentna analiza `steam_appid.txt`** — porównuje zawartość z właściwym AppID gry, więc nie podnosi fałszywego alarmu dla gier, które poprawnie mają własny AppID (np. CS2 = `730`).
-- **Diagnostyka `Missing game executable` (`--check-exe`)** — wykrywa m.in. różnice wielkości liter na `ext4`/`btrfs`, pusty folder gry / `SizeOnDisk=0` (brak wymuszonego Protona), `StateFlags != 4`, przeniesienie do innej biblioteki oraz ścieżkę z innego `/home/<user>`.
-- **Bezpieczna auto-naprawa (`--fix` / `--auto-fix`)**:
-  - usuwa przez `rmdir` wyłącznie **całkowicie puste** pozostałości w `steamapps/downloading/` (przy `StateFlags=4` i zamkniętym Steam),
-  - przenosi niepełne prefiksy `compatdata/<ID>` (z wyłączeniem chronionych AppID, domyślnie `480`) do kopii zapasowej `.bak_<data>`,
-  - kolejkuje oficjalne weryfikacje `steam://validate/<ID>`,
-  - z flagą `--clean-logs` archiwizuje logi `~/steam-*.log` (`PROTON_LOG=1`),
-  - obsługuje `--dry-run` (symulacja bez zmian na dysku) i `-y` / `--yes`.
-- **Wsparcie KDE Plasma / Wayland / CachyOS** — sprawdza `XDG_RUNTIME_DIR`, `XWayland`, `proton-cachyos` w `/usr/share/steam/compatibilitytools.d/`, fallback powiadomień `kdialog`, UTF-8 / ASCII box-drawing w Konsole/Kitty/Alacritty/Foot/TTY oraz podpowiada właściwe pakiety (`pacman` / `dnf` / `apt` / `zypper`).
-- **Automatyzacja i harmonogram** — generuje jednostki `systemd --user` (`--install-timer`), eksportuje raporty `.txt` i `.json`, zwraca kody wyjścia `0` (`OK`), `1` (`UWAGA`), `2` (`BLAD`).
+### 1. Aplikacja okienkowa Qt6 / QML (`kscheck-gui`)
+- **Przegląd (Dashboard)** — animowany wskaźnik **Health Score (0–100)**, karty KPI, **Napraw wszystko (1 klik)**, **Skanuj ponownie**, **Uruchom testy**, przełącznik **DRY-RUN**, lista problemów z przyciskiem `Zweryfikuj` oraz paski dysków bibliotek.
+- **Gry i manifesty** — wyszukiwarka, filtry (`Wszystkie`, `Błędy`, `Uwagi`, `OK`, `Protony`), wysuwany panel szczegółów z przyciskami `Zweryfikuj w Steam`, `Reset prefiksu Proton (.bak)` oraz `Otwórz folder gry`.
+- **Auto-Naprawa + `pkexec` / Polkit** — dwie sekcje:
+  - *Bezpieczne naprawy użytkownika (bez hasła)*: puste `steamapps/downloading/`, niepełne `compatdata/` (`.bak_<data>`, bez `480`), kolejka `steam://validate/<ID>`, odświeżanie cache Steam, archiwizacja `~/steam-*.log`.
+  - *Naprawy systemowe (prosi o hasło przez `pkexec`)*: `vm.max_map_count=2147483642`, limit `nofile` (`esync`), grupy `video`/`render`, `chown` wyłącznie na wykrytych katalogach Steam oraz instalacja pakietów Vulkan / `GameMode` / `MangoHud`. Każda akcja pokazuje podgląd dokładnej komendy i prosi o potwierdzenie.
+- **Aktywne testy na żywo (`Testy na żywo`)** — uruchamia prawdziwe testy: **Vulkan** (`vulkaninfo --summary`), **OpenGL** (`glxinfo -B`), **zapisu w bibliotekach Steam**, **`/dev/dri/renderD*`**, **KDE/Wayland/XWayland/Audio (PipeWire/Pulse)**, **limitów jądra** oraz **łączności HTTPS z serwerami Steam**.
+- **Diagnostyka `Missing game executable` (`Brak .exe`)** — wykrywa różnice wielkości liter na `ext4`/`btrfs`, pusty katalog / `SizeOnDisk=0`, wstrzymane `StateFlags` (`566` / `1554` / `1026`), przeniesienie do innej biblioteki oraz ścieżkę innego użytkownika.
+- **Auto-Konfiguracja i integracja z KDE** — wykrywa Steam/Protony/`proton-cachyos`, zapisuje `~/.config/kscheck/config.json`, 5 motywów (`slate`, `cachy`, `emerald`, `amber`, `light`), skrót w menu aplikacji KDE (`kscheck.desktop`) i timer `systemd --user`.
+- **Logi i encyklopedia** — podgląd `last_report.txt` i `~/steam-*.log`, eksport raportu, archiwizacja logów oraz polska encyklopedia błędów (w tym `V/3/5/P:0000065432`, `Missing game executable`, KDE/Wayland, CachyOS).
+
+### 2. Narzędzie konsolowe (`kscheck` — `curses` TUI + CLI)
+- Pełny interfejs konsolowy bez zależności (`python3` stdlib), kompatybilny z Konsole, Kitty, Alacritty, Foot i TTY.
 
 ---
 
 ## Pobranie i instalacja
 
-### Opcja 1: Jeden plik `kscheck` (zalecane)
+### Pełny pakiet (GUI Qt6/QML + CLI/TUI + skrót w menu KDE)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RedPands2221/kscheck/main/install.sh | bash
+```
+
+Jeśli używasz powłoki **`fish`** (domyślnej w CachyOS) i `~/.local/bin` nie jest w `PATH`:
+
+```fish
+fish_add_path ~/.local/bin
+```
+
+Dla `bash` / `zsh`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### Sam plik konsolowy (CLI/TUI bez GUI)
 
 ```bash
 mkdir -p ~/.local/bin
@@ -36,24 +54,10 @@ curl -fsSL https://raw.githubusercontent.com/RedPands2221/kscheck/main/kscheck -
 chmod +x ~/.local/bin/kscheck
 ```
 
-### Opcja 2: Skrypt instalacyjny
+### Z `git clone`
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RedPands2221/kscheck/main/install.sh | bash
-```
-
-### Opcja 3: Z `git clone`
-
-```bash
-git clone https://github.com/RedPands2221/kscheck.git
-cd kscheck
-./install.sh
-```
-
-Jeśli `~/.local/bin` nie jest jeszcze w `PATH`, dodaj do `~/.bashrc` lub `~/.zshrc`:
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
+git clone https://github.com/RedPands2221/kscheck.git && cd kscheck && ./install.sh
 ```
 
 ---
@@ -61,48 +65,25 @@ export PATH="$HOME/.local/bin:$PATH"
 ## Użycie
 
 ```bash
-kscheck                          # pełne UI konsolowe (TUI)
-kscheck --simple                 # proste menu tekstowe (mały terminal / TTY)
-kscheck --init-config            # auto-konfiguracja i zapis config.json
-kscheck --auto                   # szybki check + raport + kod wyjścia 0/1/2
-kscheck --auto --quiet --notify  # cichy check + powiadomienie (notify-send / kdialog)
-kscheck --scan                   # pełny raport tekstowy
-kscheck --json                   # pełny raport JSON
-kscheck --fix --dry-run          # podgląd bezpiecznej auto-naprawy (bez zmian)
-kscheck --fix                    # bezpieczna auto-naprawa z potwierdzeniem
-kscheck --fix --clean-logs       # jw. + archiwizacja ~/steam-*.log
-kscheck --check-exe "/sciezka/do/gry.exe"   # diagnostyka "Missing game executable"
-kscheck --clean-cache            # kopia zapasowa i odświeżenie cache Steam
-kscheck --reset-prefix <APPID>   # kopia zapasowa i reset compatdata/<APPID>
-kscheck --validate <APPID>       # oficjalna weryfikacja steam://validate/<APPID>
-kscheck --install-timer          # zapis jednostek systemd --user (co 6h)
-kscheck --uninstall              # usunięcie ~/.local/bin/kscheck
+kscheck-gui                        # nowoczesna aplikacja Qt6/QML (lub z menu KDE: kscheck)
+kscheck-gui --dry-run              # aplikacja GUI w trybie symulacji (bez zmian)
+kscheck --gui                      # uruchamia kscheck-gui
+kscheck                            # pełnoekranowe TUI konsolowe (curses)
+kscheck --tests                    # aktywne testy Vulkan / OpenGL / zapisu / Wayland / Steam
+kscheck --sudo-fix                 # zalecane naprawy systemowe (pkexec / sudo)
+kscheck --fix --dry-run            # podgląd bezpiecznej auto-naprawy
+kscheck --fix                      # bezpieczna auto-naprawa z potwierdzeniem
+kscheck --auto --quiet --notify    # cichy check + powiadomienie (notify-send / kdialog)
+kscheck --check-exe "/sciezka.exe" # diagnostyka "Missing game executable"
+kscheck --json                     # pełny raport JSON
+kscheck --init-config              # auto-konfiguracja ~/.config/kscheck/config.json
 ```
-
-### Skróty klawiszowe w TUI
-
-| Klawisz | Akcja |
-| --- | --- |
-| `1`–`8` / `Tab` | Przełączanie zakładek |
-| `↑` `↓` / `j` `k` / `PgUp` `PgDn` | Nawigacja i przewijanie |
-| `Enter` | Szczegóły / wykonanie akcji |
-| `/` | Filtrowanie listy gier |
-| `S` | Zmiana sortowania (`status` / `name` / `appid` / `size`) |
-| `R` | Ponowny pełny audyt |
-| `F` | Auto-Naprawa (z potwierdzeniem) |
-| `D` | Przełącz tryb symulacji (`DRY-RUN`) |
-| `T` | Zmiana motywu (`ocean` / `emerald` / `amber` / `mono`) |
-| `V` | Oficjalna weryfikacja zaznaczonej gry |
-| `?` | Pomoc |
-| `Q` | Wyjście |
-
----
 
 ## Wymagania
 
-- Linux (x86_64 / arm64)
-- `python3` (3.8+, tylko biblioteka standardowa)
-- Opcjonalnie: `findmnt`, `libnotify` (`notify-send`) lub `kdialog` (KDE), `vulkan-tools` (`vulkaninfo`), `systemd` (`--install-timer`)
+- `python3` (3.8+, biblioteka standardowa dla `kscheck` CLI/TUI)
+- Dla `kscheck-gui`: **`PySide6`** (Qt6/QML — na CachyOS/Arch: `sudo pacman -S pyside6`, na CachyOS często już zainstalowane)
+- Opcjonalnie: `polkit` (`pkexec`), `vulkan-tools` (`vulkaninfo`), `mesa-utils`/`mesa-demos` (`glxinfo`), `libnotify` (`notify-send`) lub `kdialog` (KDE)
 
 ## Licencja
 

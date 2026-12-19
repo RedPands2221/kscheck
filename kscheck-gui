@@ -1,0 +1,566 @@
+#!/usr/bin/env python3
+"""
+kscheck-gui — Nowoczesna aplikacja okienkowa Qt6 / QML (KDE Plasma / Wayland / CachyOS)
+oparta o wspolny silnik diagnostyczny i naprawczy `kscheck`.
+
+Uruchamia sie zawsze jako zwykly uzytkownik (nigdy jako root!).
+Do napraw systemowych (sysctl / limits.d / chown / grupy GPU / pakiety)
+prosi o haslo wylacznie na czas pojedynczej zatwierdzonej akcji przez `pkexec` (Polkit).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+
+
+def _find_core_path() -> Path:
+    here = Path(__file__).resolve().parent
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    candidates = [
+        here / "kscheck",
+        here.parent / "share" / "kscheck" / "kscheck",
+        home / ".local" / "share" / "kscheck" / "kscheck",
+        home / ".local" / "bin" / "kscheck",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    raise FileNotFoundError("Nie znaleziono pliku silnika 'kscheck'. Uruchom instalator install.sh.")
+
+
+def _find_qml_path() -> Path:
+    here = Path(__file__).resolve().parent
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    candidates = [
+        here / "ui" / "main.qml",
+        here.parent / "share" / "kscheck" / "ui" / "main.qml",
+        home / ".local" / "share" / "kscheck" / "ui" / "main.qml",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    raise FileNotFoundError("Nie znaleziono pliku interfejsu 'ui/main.qml'.")
+
+
+def _find_icon_path() -> Optional[Path]:
+    here = Path(__file__).resolve().parent
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    candidates = [
+        here / "assets" / "kscheck.svg",
+        here.parent / "share" / "kscheck" / "assets" / "kscheck.svg",
+        home / ".local" / "share" / "kscheck" / "assets" / "kscheck.svg",
+        home / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "kscheck.svg",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def _load_core_module():
+    core_path = _find_core_path()
+    loader = importlib.machinery.SourceFileLoader("kscheck_core", str(core_path))
+    spec = importlib.util.spec_from_loader("kscheck_core", loader)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Nie udalo sie zaladowac modulu: {core_path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["kscheck_core"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+core = _load_core_module()
+
+
+class KscheckBackend(QObject):
+    stateChanged = Signal()
+    busyChanged = Signal()
+    progressChanged = Signal()
+    logAdded = Signal(str, str)
+    testsUpdated = Signal()
+    exeResultChanged = Signal()
+    toastRequested = Signal(str, str)
+    logContentReady = Signal(str, str)
+
+    def __init__(self, dry_run: bool = False) -> None:
+        super().__init__()
+        self._cfg: Dict[str, Any] = core.load_config()
+        self._dry_run: bool = dry_run
+        self._busy: bool = False
+        self._progress_value: float = 0.0
+        self._progress_text: str = "Gotowe"
+        self._report: Optional[Any] = None
+        self._report_json: str = "{}"
+        self._priv_fixes: List[Dict[str, Any]] = []
+        self._priv_fixes_json: str = "[]"
+        self._tests_json: str = "[]"
+        self._exe_result_json: str = "{}"
+        self._logs_list_json: str = "[]"
+        self._activity_lines: List[Dict[str, str]] = []
+        self._desktop_installed: bool = core.desktop_entry_path().exists()
+        self._timer_installed: bool = (core.home_dir() / ".config" / "systemd" / "user" / f"{core.APP_NAME}.timer").exists()
+        self._bin_installed: bool = core.local_bin_path().exists()
+
+    # -- Properties --
+
+    @Property(str, notify=stateChanged)
+    def version(self) -> str:
+        return core.VERSION
+
+    @Property(str, notify=stateChanged)
+    def repoUrl(self) -> str:
+        return core.REPO_URL
+
+    @Property(bool, notify=busyChanged)
+    def busy(self) -> bool:
+        return self._busy
+
+    @Property(float, notify=progressChanged)
+    def progressValue(self) -> float:
+        return self._progress_value
+
+    @Property(str, notify=progressChanged)
+    def progressText(self) -> str:
+        return self._progress_text
+
+    @Property(bool, notify=stateChanged)
+    def dryRun(self) -> bool:
+        return self._dry_run
+
+    @Property(str, notify=stateChanged)
+    def reportJson(self) -> str:
+        return self._report_json
+
+    @Property(str, notify=stateChanged)
+    def privFixesJson(self) -> str:
+        return self._priv_fixes_json
+
+    @Property(str, notify=testsUpdated)
+    def testsJson(self) -> str:
+        return self._tests_json
+
+    @Property(str, notify=exeResultChanged)
+    def exeResultJson(self) -> str:
+        return self._exe_result_json
+
+    @Property(str, notify=stateChanged)
+    def configJson(self) -> str:
+        return json.dumps(self._cfg, ensure_ascii=False)
+
+    @Property(str, notify=stateChanged)
+    def encyclopediaJson(self) -> str:
+        items = [{"title": t, "summary": s, "body": b} for t, s, b in core.ENCYCLOPEDIA]
+        return json.dumps(items, ensure_ascii=False)
+
+    @Property(str, notify=stateChanged)
+    def logsListJson(self) -> str:
+        return self._logs_list_json
+
+    @Property(bool, notify=stateChanged)
+    def desktopInstalled(self) -> bool:
+        return self._desktop_installed
+
+    @Property(bool, notify=stateChanged)
+    def timerInstalled(self) -> bool:
+        return self._timer_installed
+
+    @Property(bool, notify=stateChanged)
+    def binInstalled(self) -> bool:
+        return self._bin_installed
+
+    @Property(str, notify=stateChanged)
+    def hasPkexec(self) -> str:
+        return "pkexec" if shutil.which("pkexec") else ("sudo" if shutil.which("sudo") else "")
+
+    @Property(str, notify=stateChanged)
+    def configPath(self) -> str:
+        return str(core.config_path())
+
+    @Property(str, notify=stateChanged)
+    def reportPath(self) -> str:
+        return str(core.state_dir() / "last_report.txt")
+
+    # -- Helpers --
+
+    def _emit_log(self, sev: str, msg: str) -> None:
+        self._activity_lines.append({"sev": sev, "msg": msg})
+        if len(self._activity_lines) > 400:
+            self._activity_lines = self._activity_lines[-400:]
+        self.logAdded.emit(sev, msg)
+
+    def _set_progress(self, val: float, text: str) -> None:
+        self._progress_value = max(0.0, min(1.0, val))
+        self._progress_text = text
+        self.progressChanged.emit()
+
+    def _refresh_integration_flags(self) -> None:
+        self._desktop_installed = core.desktop_entry_path().exists()
+        self._timer_installed = (core.home_dir() / ".config" / "systemd" / "user" / f"{core.APP_NAME}.timer").exists()
+        self._bin_installed = core.local_bin_path().exists()
+
+    def _update_report_snapshot(self, report: Any) -> None:
+        from dataclasses import asdict
+        self._report = report
+        data = asdict(report)
+        self._report_json = json.dumps(data, ensure_ascii=False)
+        self._priv_fixes = core.list_privileged_fixes(report)
+        self._priv_fixes_json = json.dumps(self._priv_fixes, ensure_ascii=False)
+
+        entries: List[Dict[str, str]] = []
+        lr = core.state_dir() / "last_report.txt"
+        if lr.is_file():
+            entries.append({"label": "last_report.txt (ostatni audyt)", "path": str(lr), "size": core.format_bytes(lr.stat().st_size)})
+        for lg in report.env.proton_logs:
+            entries.append({
+                "label": f"{lg['name']} ({lg['mtime']})",
+                "path": lg["path"],
+                "size": core.format_bytes(lg["size"]),
+            })
+        self._logs_list_json = json.dumps(entries, ensure_ascii=False)
+        self._cfg["last_scan_at"] = report.timestamp
+        self._cfg["last_health_score"] = report.health_score
+        self._refresh_integration_flags()
+        self.stateChanged.emit()
+
+    def _run_bg(self, fn) -> None:
+        if self._busy:
+            self.toastRequested.emit("UWAGA", "Trwa juz inna operacja — poczekaj chwile.")
+            return
+        self._busy = True
+        self.busyChanged.emit()
+
+        def worker() -> None:
+            try:
+                fn()
+            except Exception as exc:
+                self._emit_log("BLAD", f"Nieoczekiwany blad: {exc}")
+                self.toastRequested.emit("BLAD", str(exc))
+            finally:
+                self._busy = False
+                self.busyChanged.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # -- Slots wywolywane z QML --
+
+    @Slot(bool)
+    def setDryRun(self, enabled: bool) -> None:
+        self._dry_run = bool(enabled)
+        self._emit_log("INFO", f"Tryb symulacji DRY-RUN: {'WLACZONY' if self._dry_run else 'WYLACZONY'}")
+        self.stateChanged.emit()
+
+    @Slot()
+    def scan(self) -> None:
+        def work() -> None:
+            self._set_progress(0.15, "Skanowanie Steam, bibliotek i srodowiska...")
+            report = core.run_audit(self._cfg)
+            if not self._dry_run:
+                core.save_report_files(report)
+                core.save_config(self._cfg, dry_run=False)
+            self._update_report_snapshot(report)
+            self._set_progress(1.0, f"Audyt gotowy — wynik {report.health_score}/100")
+            self._emit_log("OK" if report.cnt_fail == 0 else "UWAGA",
+                           f"Audyt zakonczony: Score {report.health_score}/100 | OK {report.cnt_ok} | UWAGA {report.cnt_warn} | BLAD {report.cnt_fail}")
+
+        self._run_bg(work)
+
+    @Slot()
+    def runAllTests(self) -> None:
+        def work() -> None:
+            if self._report is None:
+                self._set_progress(0.1, "Wykonywanie bazowego audytu...")
+                self._report = core.run_audit(self._cfg)
+                self._update_report_snapshot(self._report)
+            self._emit_log("INFO", "Uruchamiam pelny zestaw testow systemu, GPU i Steam...")
+
+            def on_step(step: int, total: int, label: str) -> None:
+                self._set_progress(step / max(1, total), label)
+
+            res = core.run_live_tests(self._report, progress_cb=on_step)
+            self._tests_json = json.dumps(res, ensure_ascii=False)
+            self.testsUpdated.emit()
+            ok_c = sum(1 for t in res if t["status"] == "OK")
+            fail_c = sum(1 for t in res if t["status"] == "BLAD")
+            self._set_progress(1.0, f"Testy zakonczone: {ok_c}/{len(res)} OK")
+            self._emit_log("OK" if fail_c == 0 else "BLAD",
+                           f"Testy aktywne: {ok_c} OK, {len(res) - ok_c - fail_c} UWAGA/INFO, {fail_c} BLAD")
+            self.toastRequested.emit("OK" if fail_c == 0 else "UWAGA",
+                                     f"Zakonczono {len(res)} testow ({ok_c} OK, {fail_c} bledow).")
+
+        self._run_bg(work)
+
+    @Slot(bool, bool, bool, bool, bool)
+    def runFixAll(self, do_dl: bool, do_compat: bool, do_validate: bool, do_cache: bool, do_logs: bool) -> None:
+        def work() -> None:
+            self._set_progress(0.1, "Przygotowanie planu naprawy...")
+            report = self._report if self._report is not None else core.run_audit(self._cfg)
+            self._emit_log("INFO", f"Start auto-naprawy ({'DRY-RUN' if self._dry_run else 'LIVE'})...")
+
+            log, stats = core.execute_fix_queue(
+                report,
+                do_empty_dl=do_dl, do_compat=do_compat, do_validate=do_validate, do_logs=do_logs,
+                dry_run=self._dry_run, delay_sec=1.5,
+            )
+            for sev, msg in log:
+                self._emit_log(sev, msg)
+
+            if do_cache:
+                self._set_progress(0.7, "Odswiezanie cache Steam...")
+                for ok, msg in core.execute_clean_cache(report, dry_run=self._dry_run):
+                    self._emit_log("OK" if ok else "UWAGA", msg)
+                    stats["fixed" if ok else "skipped"] += 1
+
+            self._set_progress(0.85, "Ponowny audyt po naprawie...")
+            new_rep = core.run_audit(self._cfg)
+            if not self._dry_run:
+                core.save_report_files(new_rep)
+            self._update_report_snapshot(new_rep)
+            self._set_progress(1.0, f"Zakonczono: naprawiono {stats['fixed']}, weryfikacje {stats['queued']}")
+            self.toastRequested.emit(
+                "OK" if stats["failed"] == 0 else "UWAGA",
+                f"Naprawiono: {stats['fixed']} | Weryfikacje: {stats['queued']} | Pominieto: {stats['skipped']}",
+            )
+
+        self._run_bg(work)
+
+    @Slot(str)
+    def runPrivilegedFixById(self, fix_id: str) -> None:
+        target = next((f for f in self._priv_fixes if f["id"] == fix_id), None)
+        if target is None:
+            self.toastRequested.emit("UWAGA", "Nie znaleziono wskazanej naprawy systemowej.")
+            return
+
+        def work() -> None:
+            self._set_progress(0.3, f"Autoryzacja (pkexec): {target['title']}...")
+            self._emit_log("INFO", f"[PKEXEC] {target['preview']}")
+            ok, msg = core.run_privileged_fix(target, use_pkexec=True, dry_run=self._dry_run)
+            self._emit_log("OK" if ok else "BLAD", msg)
+            self.toastRequested.emit("OK" if ok else "BLAD", msg)
+            self._set_progress(0.8, "Odswiezanie stanu systemu...")
+            new_rep = core.run_audit(self._cfg)
+            self._update_report_snapshot(new_rep)
+            self._set_progress(1.0, "Gotowe" if ok else "Operacja nie zakonczyla sie powodzeniem")
+
+        self._run_bg(work)
+
+    @Slot()
+    def runAllNeededPrivilegedFixes(self) -> None:
+        needed = [f for f in self._priv_fixes if f.get("needed")]
+        if not needed:
+            self.toastRequested.emit("OK", "Brak zalecanych napraw systemowych wymagajacych hasla.")
+            return
+
+        def work() -> None:
+            total = len(needed)
+            ok_c = 0
+            for idx, item in enumerate(needed, 1):
+                self._set_progress(idx / (total + 1), f"Autoryzacja {idx}/{total}: {item['title']}...")
+                self._emit_log("INFO", f"[PKEXEC] {item['preview']}")
+                ok, msg = core.run_privileged_fix(item, use_pkexec=True, dry_run=self._dry_run)
+                self._emit_log("OK" if ok else "BLAD", msg)
+                if ok:
+                    ok_c += 1
+            new_rep = core.run_audit(self._cfg)
+            self._update_report_snapshot(new_rep)
+            self._set_progress(1.0, f"Naprawy systemowe: {ok_c}/{total} OK")
+            self.toastRequested.emit("OK" if ok_c == total else "UWAGA", f"Wykonano {ok_c}/{total} napraw systemowych.")
+
+        self._run_bg(work)
+
+    @Slot(str)
+    def validateGame(self, appid: str) -> None:
+        if not appid.isdigit():
+            return
+        mode = self._report.steam_mode if self._report else str(self._cfg.get("steam_mode", "auto"))
+        ok, msg = core.launch_steam_uri(f"steam://validate/{appid}", mode, dry_run=self._dry_run)
+        self._emit_log("OK" if ok else "BLAD", f"[{appid}] {msg}")
+        self.toastRequested.emit("OK" if ok else "BLAD", msg)
+
+    @Slot(str)
+    def resetPrefix(self, appid: str) -> None:
+        if not appid.isdigit():
+            return
+
+        def work() -> None:
+            report = self._report if self._report is not None else core.run_audit(self._cfg)
+            res = core.execute_reset_prefix(report, appid, dry_run=self._dry_run,
+                                            skip_appids=self._cfg.get("skip_appids", core.DEFAULT_SKIP_APPIDS))
+            for ok, msg in res:
+                self._emit_log("OK" if ok else "BLAD", msg)
+                self.toastRequested.emit("OK" if ok else "BLAD", msg)
+            new_rep = core.run_audit(self._cfg)
+            self._update_report_snapshot(new_rep)
+
+        self._run_bg(work)
+
+    @Slot(str)
+    def openFolder(self, path_str: str) -> None:
+        if not path_str or not Path(path_str).exists():
+            self.toastRequested.emit("UWAGA", "Katalog nie istnieje.")
+            return
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", path_str], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self._emit_log("INFO", f"Otwarto katalog: {path_str}")
+
+    @Slot(str)
+    def checkMissingExe(self, path_str: str) -> None:
+        def work() -> None:
+            self._set_progress(0.3, "Analiza brakujacego pliku wykonywalnego...")
+            res = core.diagnose_missing_exe(path_str, self._report)
+            self._exe_result_json = json.dumps(res, ensure_ascii=False)
+            self.exeResultChanged.emit()
+            self._set_progress(1.0, "Diagnostyka zakonczona")
+            self._emit_log("INFO", f"Sprawdzono sciezke: {path_str}")
+
+        self._run_bg(work)
+
+    @Slot()
+    def runAutoConfig(self) -> None:
+        def work() -> None:
+            self._set_progress(0.25, "Auto-wykrywanie Steam, Proton i srodowiska...")
+            new_cfg, rep, msg = core.auto_configure(self._cfg, dry_run=self._dry_run)
+            self._cfg = new_cfg
+            self._update_report_snapshot(rep)
+            self._set_progress(1.0, "Auto-konfiguracja zapisana")
+            self._emit_log("OK", msg)
+            self.toastRequested.emit("OK", msg)
+
+        self._run_bg(work)
+
+    @Slot(str, str)
+    def updateConfigValue(self, key: str, value_str: str) -> None:
+        if key in ("notify_on_issues", "show_benign_steam_appid"):
+            self._cfg[key] = value_str.lower() in ("true", "1", "yes", "tak")
+        elif key in ("low_space_warn_gb", "low_space_fail_gb", "auto_check_hours"):
+            if value_str.isdigit() and int(value_str) >= 1:
+                self._cfg[key] = int(value_str)
+        elif key == "theme":
+            self._cfg["theme"] = value_str
+        else:
+            return
+        ok, msg = core.save_config(self._cfg, dry_run=self._dry_run)
+        self._emit_log("OK" if ok else "BLAD", msg)
+        self.stateChanged.emit()
+
+    @Slot()
+    def toggleDesktopEntry(self) -> None:
+        if self._desktop_installed:
+            ok, msg = core.uninstall_desktop_entry(dry_run=self._dry_run)
+        else:
+            ok, msg = core.install_desktop_entry(dry_run=self._dry_run)
+        self._refresh_integration_flags()
+        self._emit_log("OK" if ok else "BLAD", msg)
+        self.toastRequested.emit("OK" if ok else "BLAD", msg)
+        self.stateChanged.emit()
+
+    @Slot()
+    def toggleTimer(self) -> None:
+        def work() -> None:
+            if self._timer_installed:
+                res = core.uninstall_systemd_timer(dry_run=self._dry_run)
+            else:
+                res = core.install_systemd_timer(int(self._cfg.get("auto_check_hours", 6)), dry_run=self._dry_run, enable=True)
+            for ok, msg in res:
+                self._emit_log("OK" if ok else "UWAGA", msg)
+            self._refresh_integration_flags()
+            self.stateChanged.emit()
+            self.toastRequested.emit("OK" if all(o for o, _ in res) else "UWAGA", res[-1][1] if res else "Gotowe")
+
+        self._run_bg(work)
+
+    @Slot(str)
+    def loadLogFile(self, path_str: str) -> None:
+        p = Path(path_str)
+        if not p.is_file():
+            self.logContentReady.emit(p.name, "Nie mozna odczytac pliku.")
+            return
+        try:
+            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            if len(lines) > 800:
+                lines = ["... (pokazano ostatnie 800 linii) ..."] + lines[-800:]
+            self.logContentReady.emit(p.name, "\n".join(lines))
+        except OSError as exc:
+            self.logContentReady.emit(p.name, f"Blad odczytu: {exc}")
+
+    @Slot()
+    def archiveLogs(self) -> None:
+        def work() -> None:
+            report = self._report if self._report is not None else core.run_audit(self._cfg)
+            res = core.archive_proton_logs(report.env.proton_logs, core.now_stamp(), dry_run=self._dry_run)
+            for ok, msg in res:
+                self._emit_log("OK" if ok else "BLAD", msg)
+            new_rep = core.run_audit(self._cfg)
+            self._update_report_snapshot(new_rep)
+            self.toastRequested.emit("OK", "Zakonczono archiwizacje logow.")
+
+        self._run_bg(work)
+
+    @Slot()
+    def exportReport(self) -> None:
+        if self._report is None:
+            return
+        out = core.home_dir() / f"kscheck_raport_{core.now_stamp()}.txt"
+        tp, _ = core.save_report_files(self._report, str(out), dry_run=self._dry_run)
+        if tp:
+            self._emit_log("OK", f"Wyeksportowano raport: {tp}")
+            self.toastRequested.emit("OK", f"Zapisano: {tp}")
+
+    @Slot()
+    def clearActivityLog(self) -> None:
+        self._activity_lines.clear()
+
+
+def main() -> int:
+    if os.geteuid() == 0:
+        print("Blad: NIE uruchamiaj kscheck-gui jako root (sudo)!", file=sys.stderr)
+        print("Uruchom jako zwykly uzytkownik — aplikacja sama poprosi o haslo przez Polkit (pkexec) tylko gdy bedzie to potrzebne.", file=sys.stderr)
+        return 1
+
+    ap = argparse.ArgumentParser(prog="kscheck-gui", description="Graficzny panel Qt6/QML dla kscheck")
+    ap.add_argument("--dry-run", action="store_true", help="Uruchamia aplikacje w trybie symulacji (bez zmian)")
+    ap.add_argument("--quit-after-ms", type=int, default=0, help="Zamyka okno po N ms (testy automatyczne)")
+    args = ap.parse_args()
+
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("kscheck")
+    app.setApplicationDisplayName("kscheck — Steam & Proton Repair")
+    app.setOrganizationName("kscheck")
+    app.setDesktopFileName("kscheck")
+
+    icon_p = _find_icon_path()
+    if icon_p is not None:
+        app.setWindowIcon(QIcon(str(icon_p)))
+
+    backend = KscheckBackend(dry_run=args.dry_run)
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("backend", backend)
+
+    qml_path = _find_qml_path()
+    engine.load(QUrl.fromLocalFile(str(qml_path)))
+    if not engine.rootObjects():
+        print(f"Blad: nie udalo sie zaladowac QML: {qml_path}", file=sys.stderr)
+        return 1
+
+    if args.quit_after_ms > 0:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(args.quit_after_ms, app.quit)
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 APP_NAME = "kscheck"
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 REPO_URL = "https://github.com/RedPands2221/kscheck"
 RAW_URL = "https://raw.githubusercontent.com/RedPands2221/kscheck/main/kscheck"
 
@@ -1792,7 +1792,7 @@ def install_self(dry_run: bool = False) -> List[Tuple[bool, str]]:
     results: List[Tuple[bool, str]] = []
     src = Path(__file__).resolve()
     dest = local_bin_path()
-    if src == dest.resolve() if dest.exists() else False:
+    if dest.exists() and src == dest.resolve():
         return [(True, f"{APP_NAME} jest juz zainstalowany w {dest}.")]
     if dry_run:
         results.append((True, f"[DRY-RUN] Zainstalowalbym {src} -> {dest} (chmod +x)"))
@@ -1950,6 +1950,440 @@ def execute_fix_queue(
             stats["fixed" if ok else "failed"] += 1
 
     return log, stats
+
+
+# ---------------------------------------------------------------------------
+# Testy aktywne na zywo oraz bezpieczne naprawy systemowe (pkexec / sudo)
+# ---------------------------------------------------------------------------
+
+def _check_tcp_tls(host: str, port: int = 443, timeout: float = 2.5) -> Tuple[bool, str]:
+    import socket
+    t0 = time.monotonic()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            ms = int((time.monotonic() - t0) * 1000)
+            return True, f"Polaczono ({ms} ms)"
+    except OSError as exc:
+        return False, str(exc)
+
+
+def run_live_tests(report: AuditReport, progress_cb: Optional[Callable[[int, int, str], None]] = None) -> List[Dict[str, str]]:
+    """Uruchamia bezpieczne testy sprzetu, GPU, bibliotek, Wayland/Audio i sieci Steam."""
+    tests: List[Dict[str, str]] = []
+    total_steps = 7
+    step = 0
+
+    def notify_step(label: str) -> None:
+        nonlocal step
+        step += 1
+        if progress_cb is not None:
+            progress_cb(step, total_steps, label)
+
+    # 1. Test Vulkan
+    notify_step("Test Vulkan...")
+    if shutil.which("vulkaninfo"):
+        rc, out, err = safe_run(["vulkaninfo", "--summary"], timeout=6.0)
+        if rc == 0 and out.strip():
+            devs = [ln.split("=", 1)[1].strip() for ln in out.splitlines() if "deviceName" in ln and "=" in ln]
+            apis = [ln.split("=", 1)[1].strip() for ln in out.splitlines() if "apiVersion" in ln and "=" in ln]
+            summary = devs[0] if devs else "Vulkan dziala"
+            if apis:
+                summary += f" (API {apis[0]})"
+            tests.append({
+                "id": "vulkan", "name": "Test Vulkan (DXVK / VKD3D)",
+                "status": "OK", "summary": summary,
+                "details": "\n".join(out.strip().splitlines()[:20]),
+            })
+        else:
+            tests.append({
+                "id": "vulkan", "name": "Test Vulkan (DXVK / VKD3D)",
+                "status": "BLAD", "summary": "vulkaninfo zwrocil blad",
+                "details": (err or out or "Brak wyjscia").strip()[:600],
+            })
+    elif report.env.vulkan_icds:
+        tests.append({
+            "id": "vulkan", "name": "Test Vulkan (DXVK / VKD3D)",
+            "status": "UWAGA", "summary": f"Znaleziono {len(report.env.vulkan_icds)} ICD, brak vulkaninfo",
+            "details": f"Zainstaluj vulkan-tools, aby przetestowac GPU.\n{vulkan_install_hint(report.env)}",
+        })
+    else:
+        tests.append({
+            "id": "vulkan", "name": "Test Vulkan (DXVK / VKD3D)",
+            "status": "BLAD", "summary": "Brak sterownikow Vulkan ICD",
+            "details": vulkan_install_hint(report.env),
+        })
+
+    # 2. Test OpenGL
+    notify_step("Test OpenGL...")
+    if shutil.which("glxinfo"):
+        rc, out, err = safe_run(["glxinfo", "-B"], timeout=5.0)
+        if rc == 0 and out.strip():
+            rend = ""
+            direct = ""
+            for ln in out.splitlines():
+                if "OpenGL renderer string:" in ln:
+                    rend = ln.split(":", 1)[1].strip()
+                elif "direct rendering:" in ln:
+                    direct = ln.split(":", 1)[1].strip()
+            ok_gl = direct.lower() == "yes" or bool(rend)
+            tests.append({
+                "id": "opengl", "name": "Test OpenGL / GLX",
+                "status": "OK" if ok_gl else "UWAGA",
+                "summary": rend or f"direct rendering: {direct or '?'}",
+                "details": "\n".join(out.strip().splitlines()[:18]),
+            })
+        else:
+            tests.append({
+                "id": "opengl", "name": "Test OpenGL / GLX",
+                "status": "UWAGA", "summary": "glxinfo nie powiodl sie (normalne w czystym Wayland bez XWayland)",
+                "details": (err or out).strip()[:400],
+            })
+    else:
+        tests.append({
+            "id": "opengl", "name": "Test OpenGL / GLX",
+            "status": "INFO", "summary": "Brak glxinfo (opcjonalne: mesa-utils / mesa-demos)",
+            "details": "Nie jest wymagane do uruchamiania gier Vulkan/Proton.",
+        })
+
+    # 3. Test uprawnien zapisu w bibliotekach Steam (bezpieczny plik tymczasowy)
+    notify_step("Test zapisu w bibliotekach Steam...")
+    if not report.libraries:
+        tests.append({
+            "id": "write_probe", "name": "Test zapisu bibliotek Steam",
+            "status": "BLAD", "summary": "Brak wykrytych bibliotek Steam",
+            "details": "Nie wykryto katalogu steamapps.",
+        })
+    else:
+        probe_lines: List[str] = []
+        any_fail = False
+        for lib in report.libraries:
+            sa = Path(lib.path) / "steamapps"
+            probe_file = sa / f".kscheck_write_test_{os.getpid()}"
+            try:
+                probe_file.write_text("ok", encoding="utf-8")
+                probe_file.unlink()
+                probe_lines.append(f"[OK] {lib.path} ({lib.fstype or '?'})")
+            except OSError as exc:
+                any_fail = True
+                probe_lines.append(f"[BLAD] {lib.path}: {exc}")
+        tests.append({
+            "id": "write_probe", "name": "Test zapisu bibliotek Steam",
+            "status": "BLAD" if any_fail else "OK",
+            "summary": "Blad zapisu w jednej z bibliotek" if any_fail else f"Wszystkie biblioteki ({len(report.libraries)}) zapisywalne",
+            "details": "\n".join(probe_lines),
+        })
+
+    # 4. Test GPU /dev/dri
+    notify_step("Test urzadzen GPU (/dev/dri)...")
+    if not report.env.dri_nodes:
+        tests.append({
+            "id": "dri", "name": "Uprawnienia GPU (/dev/dri)",
+            "status": "UWAGA", "summary": "Brak urzadzen /dev/dri/renderD*",
+            "details": "Sprawdz sterowniki karty graficznej.",
+        })
+    elif report.env.dri_rw_ok:
+        tests.append({
+            "id": "dri", "name": "Uprawnienia GPU (/dev/dri)",
+            "status": "OK", "summary": f"Dostep rw OK ({len(report.env.dri_nodes)} wezlow)",
+            "details": "\n".join(report.env.dri_nodes),
+        })
+    else:
+        tests.append({
+            "id": "dri", "name": "Uprawnienia GPU (/dev/dri)",
+            "status": "BLAD", "summary": "Brak uprawnien rw do renderD*",
+            "details": "Uzyj naprawy systemowej 'Grupy video/render' (wymaga hasla Polkit/sudo i przelogowania).",
+        })
+
+    # 5. Test Wayland / XWayland / Audio (PipeWire / PulseAudio)
+    notify_step("Test Wayland / XWayland / Audio...")
+    e = report.env
+    audio_sock = False
+    if e.xdg_runtime_dir:
+        rt = Path(e.xdg_runtime_dir)
+        audio_sock = (rt / "pipewire-0").exists() or (rt / "pulse" / "native").exists()
+    wl_details = [
+        f"Pulpit: {e.desktop} | Sesja: {e.session_type}",
+        f"WAYLAND_DISPLAY: {e.wayland_display or '(brak)'} | DISPLAY: {e.x11_display or '(brak)'}",
+        f"XWayland: {'dostepny' if e.xwayland_present else 'brak'}",
+        f"XDG_RUNTIME_DIR: {e.xdg_runtime_dir or '(brak)'}",
+        f"Gniazdo Audio (PipeWire/Pulse): {'OK' if audio_sock else 'nie wykryto'}",
+    ]
+    st_wl = "OK"
+    if e.session_type == "wayland" and (not e.xdg_runtime_dir or not e.xwayland_present):
+        st_wl = "UWAGA"
+    if not audio_sock and e.session_type in ("wayland", "x11"):
+        st_wl = "UWAGA"
+    tests.append({
+        "id": "session", "name": "Sesja KDE / Wayland / Audio",
+        "status": st_wl,
+        "summary": f"{e.desktop} ({e.session_type}) | Audio: {'OK' if audio_sock else 'brak'}",
+        "details": "\n".join(wl_details),
+    })
+
+    # 6. Test limitow jadra (esync / max_map_count)
+    notify_step("Test limitow jadra (esync / DX12)...")
+    ok_nf = e.nofile_hard is None or e.nofile_hard == resource.RLIM_INFINITY or e.nofile_hard >= 524288
+    ok_mm = e.max_map_count is None or e.max_map_count >= 1048576
+    st_lim = "OK" if (ok_nf and ok_mm) else "UWAGA"
+    tests.append({
+        "id": "limits", "name": "Limity jadra (esync / vm.max_map_count)",
+        "status": st_lim,
+        "summary": f"nofile={e.nofile_hard} | max_map_count={e.max_map_count}",
+        "details": (
+            f"nofile (hard): {e.nofile_hard} (zalecane >= 524288)\n"
+            f"vm.max_map_count: {e.max_map_count} (zalecane 2147483642)"
+        ),
+    })
+
+    # 7. Test polaczenia z serwerami Steam (tylko TCP 443)
+    notify_step("Test polaczenia ze Steam...")
+    net_lines: List[str] = []
+    ok_net = 0
+    for host in ("store.steampowered.com", "api.steampowered.com"):
+        ok_h, msg_h = _check_tcp_tls(host, 443, timeout=2.5)
+        if ok_h:
+            ok_net += 1
+        net_lines.append(f"[{'OK' if ok_h else 'UWAGA'}] {host}:443 — {msg_h}")
+    tests.append({
+        "id": "steam_net", "name": "Lacznosc z serwerami Steam",
+        "status": "OK" if ok_net == 2 else ("UWAGA" if ok_net == 1 else "UWAGA"),
+        "summary": f"Osiagalne: {ok_net}/2 endpointow HTTPS",
+        "details": "\n".join(net_lines),
+    })
+
+    return tests
+
+
+def _safe_user_regex(user: str) -> bool:
+    return bool(re.fullmatch(r"[a-zA-Z0-9._-]+", user))
+
+
+def _is_allowed_chown_path(path_str: str, report: AuditReport) -> bool:
+    """Pozwala na chown wylacznie dla katalogow Steam nalezacych do uzytkownika."""
+    try:
+        rp = Path(path_str).resolve()
+    except OSError:
+        return False
+    allowed_roots: List[Path] = []
+    if report.steam_root:
+        try:
+            allowed_roots.append(Path(report.steam_root).resolve())
+        except OSError:
+            pass
+    for lib in report.libraries:
+        try:
+            allowed_roots.append(Path(lib.path).resolve())
+        except OSError:
+            pass
+    if not allowed_roots:
+        return False
+    for root in allowed_roots:
+        if rp == root or root in rp.parents:
+            if rp == Path("/") or rp == Path("/home"):
+                return False
+            return True
+    return False
+
+
+def list_privileged_fixes(report: AuditReport) -> List[Dict[str, Any]]:
+    """Lista scisle zatwierdzonych napraw systemowych wymagajacych pkexec / sudo."""
+    _, user, group = current_user_info()
+    e = report.env
+    fixes: List[Dict[str, Any]] = []
+
+    # 1. vm.max_map_count
+    if e.max_map_count is not None and e.max_map_count < 2147483642:
+        cmd_sh = "printf 'vm.max_map_count=2147483642\\n' > /etc/sysctl.d/99-kscheck-steam.conf && sysctl --system"
+        fixes.append({
+            "id": "vm_max_map_count",
+            "title": "Ustaw vm.max_map_count = 2147483642",
+            "reason": f"Obecna wartosc: {e.max_map_count}. Zapobiega crashom DX12 / Unreal Engine w Protonie.",
+            "needed": e.max_map_count < 1048576,
+            "preview": cmd_sh,
+            "argv": ["/bin/sh", "-c", cmd_sh],
+        })
+
+    # 2. nofile (esync)
+    if _safe_user_regex(user) and (e.nofile_hard is None or (e.nofile_hard != resource.RLIM_INFINITY and e.nofile_hard < 1048576)):
+        cmd_sh = f"printf '{user} hard nofile 1048576\\n{user} soft nofile 524288\\n' > /etc/security/limits.d/99-kscheck-nofile.conf"
+        fixes.append({
+            "id": "nofile_limit",
+            "title": "Podnies limit otwartych plikow (esync / nofile)",
+            "reason": f"Obecny limit: {e.nofile_hard}. Poprawia stabilnosc Proton esync (po przelogowaniu).",
+            "needed": e.nofile_hard is not None and e.nofile_hard < 524288,
+            "preview": cmd_sh,
+            "argv": ["/bin/sh", "-c", cmd_sh],
+        })
+
+    # 3. Grupy video/render
+    if _safe_user_regex(user) and e.dri_nodes and not e.dri_rw_ok:
+        fixes.append({
+            "id": "gpu_groups",
+            "title": f"Dodaj '{user}' do grup video i render",
+            "reason": "Brak uprawnien rw do /dev/dri/renderD* (wymaga przelogowania po zmianie).",
+            "needed": True,
+            "preview": f"usermod -aG video,render {user}",
+            "argv": ["usermod", "-aG", "video,render", user],
+        })
+
+    # 4. chown dla konkretnych wykrytych katalogow Steam
+    if _safe_user_regex(user) and _safe_user_regex(group):
+        chown_candidates: List[str] = []
+        if report.steam_root and find_bad_owner_shallow(Path(report.steam_root), os.getuid(), 2):
+            chown_candidates.append(report.steam_root)
+        for lib in report.libraries:
+            sa = str(Path(lib.path) / "steamapps")
+            if not lib.owner_ok and sa not in chown_candidates:
+                chown_candidates.append(sa)
+        for g in report.games:
+            if not g.compat_owner_ok and g.compat_path and g.compat_path not in chown_candidates:
+                chown_candidates.append(g.compat_path)
+            if not g.perms_ok and g.game_path and g.game_path not in chown_candidates:
+                chown_candidates.append(g.game_path)
+
+        for idx, target in enumerate(chown_candidates, 1):
+            if not _is_allowed_chown_path(target, report):
+                continue
+            fixes.append({
+                "id": f"chown_{idx}",
+                "title": f"Przywroc wlasciciela: {Path(target).name}",
+                "reason": f"Katalog ma pliki nienalezace do '{user}': {target}",
+                "needed": True,
+                "preview": f'chown -R {user}:{group} "{target}"',
+                "argv": ["chown", "-R", f"{user}:{group}", target],
+            })
+
+    # 5. Instalacja brakujacych pakietow Vulkan / narzedzi diagnostycznych
+    missing_vulkan = (not e.vulkan_icds or not e.tools.get("vulkaninfo")) and report.steam_mode != "flatpak"
+    if missing_vulkan:
+        pkg_argv: Optional[List[str]] = None
+        if e.pkg_manager == "pacman":
+            pkg_argv = ["pacman", "-S", "--needed", "--noconfirm", "vulkan-icd-loader", "lib32-vulkan-icd-loader", "vulkan-tools"]
+        elif e.pkg_manager == "dnf":
+            pkg_argv = ["dnf", "install", "-y", "vulkan-loader", "vulkan-tools", "mesa-vulkan-drivers"]
+        elif e.pkg_manager == "apt":
+            pkg_argv = ["apt-get", "install", "-y", "libvulkan1", "mesa-vulkan-drivers", "vulkan-tools"]
+        elif e.pkg_manager == "zypper":
+            pkg_argv = ["zypper", "--non-interactive", "install", "libvulkan1", "vulkan-tools"]
+        if pkg_argv:
+            fixes.append({
+                "id": "install_vulkan",
+                "title": "Zainstaluj pakiety Vulkan i vulkaninfo",
+                "reason": "Brak sterownikow Vulkan ICD lub narzedzia diagnostycznego vulkaninfo.",
+                "needed": not e.vulkan_icds,
+                "preview": " ".join(pkg_argv),
+                "argv": pkg_argv,
+            })
+
+    # 6. Opcjonalne narzedzia gamingowe (gamemode / mangohud)
+    if not e.tools.get("gamemoderun") or not e.tools.get("mangohud"):
+        gt_argv: Optional[List[str]] = None
+        if e.pkg_manager == "pacman":
+            gt_argv = ["pacman", "-S", "--needed", "--noconfirm", "gamemode", "mangohud"]
+        elif e.pkg_manager == "dnf":
+            gt_argv = ["dnf", "install", "-y", "gamemode", "mangohud"]
+        elif e.pkg_manager == "apt":
+            gt_argv = ["apt-get", "install", "-y", "gamemode", "mangohud"]
+        if gt_argv:
+            fixes.append({
+                "id": "install_gametools",
+                "title": "Zainstaluj opcjonalne GameMode + MangoHud",
+                "reason": "Przydatne do monitorowania FPS i optymalizacji wydajnosci gier na Linuksie.",
+                "needed": False,
+                "preview": " ".join(gt_argv),
+                "argv": gt_argv,
+            })
+
+    return fixes
+
+
+def run_privileged_fix(fix_item: Dict[str, Any], use_pkexec: bool = True, dry_run: bool = False) -> Tuple[bool, str]:
+    """Uruchamia pojedyncza zatwierdzona naprawe przez pkexec (GUI Polkit) lub sudo (CLI)."""
+    argv = fix_item.get("argv")
+    if not isinstance(argv, list) or not argv:
+        return False, "Nieprawidlowa definicja naprawy."
+    preview = str(fix_item.get("preview") or " ".join(argv))
+    if dry_run:
+        return True, f"[DRY-RUN] Uruchomilbym ({'pkexec' if use_pkexec else 'sudo'}): {preview}"
+
+    elev: Optional[str] = None
+    if use_pkexec and shutil.which("pkexec"):
+        elev = "pkexec"
+    elif shutil.which("sudo"):
+        elev = "sudo"
+    elif shutil.which("pkexec"):
+        elev = "pkexec"
+    if elev is None:
+        return False, "Brak pkexec ani sudo w systemie."
+
+    try:
+        proc = subprocess.run(
+            [elev, *argv],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=180.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return True, f"[{elev}] Wykonano: {fix_item.get('title')}"
+        if proc.returncode in (126, 127):
+            return False, f"[{elev}] Anulowano autoryzacje lub odrzucono uprawnienia."
+        err = (proc.stderr or proc.stdout or f"kod wyjscia {proc.returncode}").strip()
+        return False, f"[{elev}] Blad ({proc.returncode}): {err[:400]}"
+    except subprocess.TimeoutExpired:
+        return False, f"[{elev}] Przekroczono limit czasu operacji."
+    except OSError as exc:
+        return False, f"[{elev}] Blad uruchamiania: {exc}"
+
+
+def desktop_entry_path() -> Path:
+    base = os.environ.get("XDG_DATA_HOME")
+    root = Path(base) if base else home_dir() / ".local" / "share"
+    return root / "applications" / f"{APP_NAME}.desktop"
+
+
+def install_desktop_entry(dry_run: bool = False) -> Tuple[bool, str]:
+    entry_p = desktop_entry_path()
+    base = os.environ.get("XDG_DATA_HOME")
+    data_root = Path(base) if base else home_dir() / ".local" / "share"
+    icon_p = data_root / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_NAME}.svg"
+    gui_bin = home_dir() / ".local" / "bin" / f"{APP_NAME}-gui"
+    exec_cmd = str(gui_bin) if gui_bin.exists() else f"{APP_NAME}-gui"
+    icon_val = str(icon_p) if icon_p.exists() else "steam"
+    content = textwrap.dedent(f"""\
+        [Desktop Entry]
+        Type=Application
+        Name=kscheck
+        GenericName=Steam & Proton Repair
+        Comment=Diagnostyka, testy GPU, auto-konfiguracja i bezpieczna naprawa Steam / Proton
+        Exec={exec_cmd}
+        Icon={icon_val}
+        Terminal=false
+        Categories=System;Utility;Game;
+        Keywords=steam;proton;repair;vulkan;cachyos;kde;wayland;
+    """)
+    if dry_run:
+        return True, f"[DRY-RUN] Zapisalbym skrot KDE: {entry_p}"
+    try:
+        entry_p.parent.mkdir(parents=True, exist_ok=True)
+        entry_p.write_text(content, encoding="utf-8")
+        return True, f"Dodano do menu aplikacji KDE: {entry_p}"
+    except OSError as exc:
+        return False, f"Blad zapisu skrotu KDE: {exc}"
+
+
+def uninstall_desktop_entry(dry_run: bool = False) -> Tuple[bool, str]:
+    entry_p = desktop_entry_path()
+    if not entry_p.exists():
+        return True, "Skrot KDE nie istnieje."
+    if dry_run:
+        return True, f"[DRY-RUN] Usunalbym: {entry_p}"
+    try:
+        entry_p.unlink()
+        return True, f"Usunieto skrot KDE: {entry_p}"
+    except OSError as exc:
+        return False, f"Blad usuwania skrotu KDE: {exc}"
 
 
 # ---------------------------------------------------------------------------
@@ -2864,6 +3298,9 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=f"Repozytorium: {REPO_URL}",
     )
     p.add_argument("--version", action="version", version=f"{APP_NAME} {VERSION}")
+    p.add_argument("--gui", action="store_true", help="Uruchamia nowoczesna aplikacje okienkowa Qt6/QML (kscheck-gui)")
+    p.add_argument("--tests", "--test", dest="tests", action="store_true", help="Uruchamia aktywne testy Vulkan/OpenGL/GPU/zapisu/Wayland/Steam")
+    p.add_argument("--sudo-fix", action="store_true", help="Pokazuje i uruchamia zatwierdzone naprawy systemowe przez pkexec/sudo")
     p.add_argument("--scan", action="store_true", help="Pelny raport diagnostyczny w konsoli")
     p.add_argument("--auto", action="store_true", help="Szybki Auto Steam Checker (raport + kod wyjscia 0/1/2)")
     p.add_argument("--auto-fix", "--fix", dest="auto_fix", action="store_true", help="Automatyczna bezpieczna naprawa wykrytych problemow")
@@ -2901,6 +3338,62 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     ansi = Ansi(sys.stdout.isatty() and not args.no_color and not os.environ.get("NO_COLOR"))
     cfg = load_config()
+
+    if args.gui:
+        gui_candidates = [
+            Path(__file__).resolve().parent / f"{APP_NAME}-gui",
+            home_dir() / ".local" / "bin" / f"{APP_NAME}-gui",
+        ]
+        for gc in gui_candidates:
+            if gc.exists() and os.access(gc, os.X_OK):
+                os.execv(str(gc), [str(gc), *(["--dry-run"] if args.dry_run else [])])
+        print("Blad: nie znaleziono kscheck-gui. Zainstaluj pelny pakiet przez install.sh.", file=sys.stderr)
+        return 1
+
+    if args.tests:
+        report = run_audit(cfg)
+        results = run_live_tests(report)
+        if args.json:
+            print(json.dumps(results, indent=2, ensure_ascii=False))
+            return 2 if any(t["status"] == "BLAD" for t in results) else (1 if any(t["status"] == "UWAGA" for t in results) else 0)
+        print("=" * 72)
+        print(ansi.bold(f"{APP_NAME} v{VERSION} — Aktywne testy systemu, GPU i Steam"))
+        print("=" * 72)
+        for t in results:
+            tag = ansi.ok("[OK]") if t["status"] == "OK" else (ansi.warn("[UWAGA]") if t["status"] == "UWAGA" else (ansi.fail("[BLAD]") if t["status"] == "BLAD" else ansi.cyan("[INFO]")))
+            print(f"  {tag} {t['name']}: {t['summary']}")
+            for ln in t["details"].splitlines()[:6]:
+                print(f"         {ln}")
+        print("=" * 72)
+        return 2 if any(t["status"] == "BLAD" for t in results) else (1 if any(t["status"] == "UWAGA" for t in results) else 0)
+
+    if args.sudo_fix:
+        report = run_audit(cfg)
+        sfixes = list_privileged_fixes(report)
+        needed = [f for f in sfixes if f["needed"]]
+        if not sfixes:
+            print(ansi.ok("[OK]"), "Brak potrzebnych napraw systemowych (sudo/pkexec).")
+            return 0
+        print("=" * 72)
+        print(ansi.bold("Naprawy systemowe (pkexec / sudo)"))
+        print("=" * 72)
+        for f in sfixes:
+            tag = ansi.warn("[ZALECANE]") if f["needed"] else ansi.cyan("[OPCJONALNE]")
+            print(f"  {tag} {f['title']}\n         {f['reason']}\n         cmd: {f['preview']}")
+        target_list = needed if needed else []
+        if not target_list:
+            print("\nWszystkie zalecane ustawienia systemowe sa juz w porzadku.")
+            return 0
+        if confirm_cli(f"\nUruchomic {len(target_list)} zalecanych napraw systemowych (poprosi o haslo)?", args.yes, args.dry_run):
+            rc_all = 0
+            for f in target_list:
+                ok, msg = run_privileged_fix(f, use_pkexec=bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")), dry_run=args.dry_run)
+                print(ansi.ok("[OK]") if ok else ansi.fail("[BLAD]"), msg)
+                if not ok:
+                    rc_all = 1
+            return rc_all
+        print("Anulowano.")
+        return 0
 
     if args.install:
         res = install_self(dry_run=args.dry_run)
