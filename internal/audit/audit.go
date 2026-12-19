@@ -14,6 +14,8 @@ import (
 
 	"github.com/RedPands2221/kscheck/internal/config"
 	"github.com/RedPands2221/kscheck/internal/env"
+	"github.com/RedPands2221/kscheck/internal/errdb"
+	"github.com/RedPands2221/kscheck/internal/profiles"
 	"github.com/RedPands2221/kscheck/internal/types"
 	"github.com/RedPands2221/kscheck/internal/vdf"
 )
@@ -386,6 +388,15 @@ func BuildPrivilegedFixes(rep *types.AuditReport) []types.PrivilegedFix {
 			Reason: "Przydatne dla mod managerow, duzych bibliotek i launcherow gier.",
 			Current: strconv.FormatInt(*c.InotifyMaxWatches, 10), Target: "524288",
 			Needed: false, Preview: cmd, Argv: []string{"/bin/sh", "-c", cmd},
+		})
+	}
+	if c.UsernsClone != nil && *c.UsernsClone == 0 {
+		cmd := "printf 'kernel.unprivileged_userns_clone=1\\n' > /etc/sysctl.d/99-kscheck-userns.conf && sysctl --system"
+		fixes = append(fixes, types.PrivilegedFix{
+			ID: "userns_clone", Title: "Wlacz kernel.unprivileged_userns_clone = 1", Category: "BEZPIECZNE",
+			Reason: "Wymagane przez Steam Linux Runtime (pressure-vessel / bwrap).",
+			Current: "0", Target: "1",
+			Needed: true, Preview: cmd, Argv: []string{"/bin/sh", "-c", cmd},
 		})
 	}
 	if safeUser(u) && !c.NofileUnlimited && c.NofileHard < 1048576 {
@@ -964,6 +975,25 @@ func Run(cfg types.Config) types.AuditReport {
 		addIssue("INFO", "Porzadek", fmt.Sprintf("Znaleziono %d osieroconych prefiksow compatdata (po odinstalowanych grach).", len(rep.Fixes.OrphanCompatDirs)), "Mozesz je bezpiecznie zarchiwizowac (.bak) w panelu Linux Core.", "")
 	}
 
+	// Skanowanie dozwolonych logow Steam + ~/steam-*.log (bez plikow kont/tokenow!)
+	rep.ErrDBStats = errdb.GetStats()
+	rep.LogMatches = errdb.ScanSystemLogs(sroot)
+	if len(rep.LogMatches) > 0 {
+		errCnt, warnCnt := 0, 0
+		for _, m := range rep.LogMatches {
+			if m.Severity == "BLAD" {
+				errCnt++
+			} else if m.Severity == "UWAGA" {
+				warnCnt++
+			}
+		}
+		if errCnt > 0 {
+			addIssue("UWAGA", "Logi", fmt.Sprintf("Analizator bledow znalazl %d sygnatur (w tym %d BLAD) w logach Steam/Proton.", len(rep.LogMatches), errCnt), "Otworz zakladke 'Diagnoza bledow' lub uruchom kscheck --scan-logs.", "")
+		} else if warnCnt > 0 {
+			addIssue("INFO", "Logi", fmt.Sprintf("Analizator bledow znalazl %d ostrzezen w logach Steam/Proton.", warnCnt), "Sprawdz szczegoly w zakladce 'Diagnoza bledow'.", "")
+		}
+	}
+
 	sort.Slice(rep.Games, func(i, j int) bool {
 		ord := map[string]int{"BLAD": 0, "UWAGA": 1, "OK": 2}
 		if ord[rep.Games[i].Status] != ord[rep.Games[j].Status] {
@@ -989,6 +1019,7 @@ func Run(cfg types.Config) types.AuditReport {
 	}
 
 	rep.PrivilegedFixes = BuildPrivilegedFixes(&rep)
+	rep.CompatProfiles = profiles.Build(&rep)
 	rep.ScanDurationMs = time.Since(t0).Milliseconds()
 	return rep
 }

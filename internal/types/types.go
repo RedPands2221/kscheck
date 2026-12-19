@@ -2,7 +2,7 @@ package types
 
 const (
 	AppName                = "kscheck"
-	Version                = "3.1.0"
+	Version                = "3.2.0"
 	RepoOwner              = "RedPands2221"
 	RepoName               = "kscheck"
 	RepoURL                = "https://github.com/RedPands2221/kscheck"
@@ -98,15 +98,34 @@ type ProtonLog struct {
 }
 
 type GPUDevice struct {
-	Card   string `json:"card"`
-	Vendor string `json:"vendor"`
-	Driver string `json:"driver"`
+	Card      string `json:"card"`
+	Vendor    string `json:"vendor"`
+	Driver    string `json:"driver"`
+	DeviceID  string `json:"device_id,omitempty"`
+	VRAMBytes uint64 `json:"vram_bytes,omitempty"`
+}
+
+type CompatProfile struct {
+	ID           string `json:"id"`
+	Category     string `json:"category"` // Starsze GPU | Nowsze GPU | Multi-GPU | CPU | Wayland/Obraz | Diagnostyka
+	Title        string `json:"title"`
+	WhenToUse    string `json:"when_to_use"`
+	LaunchOption string `json:"launch_option"` // pusty dla wskazowek sprzetowych/jadra
+	KernelHint   string `json:"kernel_hint,omitempty"`
+	Caveat       string `json:"caveat,omitempty"`
+	Recommended  bool   `json:"recommended"`
+	Reason       string `json:"reason,omitempty"`
+	Copyable     bool   `json:"copyable"`
 }
 
 type CoreInfo struct {
-	CPUModel           string      `json:"cpu_model"`
-	CPUThreads         int         `json:"cpu_threads"`
-	CPUGovernor        string      `json:"cpu_governor"`
+	CPUModel            string      `json:"cpu_model"`
+	CPUThreads          int         `json:"cpu_threads"`
+	CPUGovernor         string      `json:"cpu_governor"`
+	HasSSE42            bool        `json:"has_sse42"`
+	HasAVX              bool        `json:"has_avx"`
+	HasAVX2             bool        `json:"has_avx2"`
+	HasAVX512           bool        `json:"has_avx512"`
 	SchedExtState      string      `json:"sched_ext_state"`
 	SchedExtOps        string      `json:"sched_ext_ops"`
 	MemTotalBytes      uint64      `json:"mem_total_bytes"`
@@ -119,9 +138,11 @@ type CoreInfo struct {
 	VFSCachePressure   *int        `json:"vfs_cache_pressure"`
 	MaxMapCount        *int64      `json:"max_map_count"`
 	SplitLockMitigate  *int        `json:"split_lock_mitigate"`
-	InotifyMaxWatches  *int64      `json:"inotify_max_watches"`
-	FileMax            *int64      `json:"file_max"`
-	NofileSoft         uint64      `json:"nofile_soft"`
+	InotifyMaxWatches   *int64      `json:"inotify_max_watches"`
+	FileMax             *int64      `json:"file_max"`
+	UsernsClone         *int        `json:"userns_clone"`
+	TransparentHugepage string      `json:"transparent_hugepage"`
+	NofileSoft          uint64      `json:"nofile_soft"`
 	NofileHard         uint64      `json:"nofile_hard"`
 	NofileUnlimited    bool        `json:"nofile_unlimited"`
 	NvidiaModeset      string      `json:"nvidia_modeset"`
@@ -200,6 +221,33 @@ type PrivilegedFix struct {
 	Argv     []string `json:"argv"`
 }
 
+type ErrMatch struct {
+	RuleID      string   `json:"rule_id"`
+	Category    string   `json:"category"`
+	Severity    string   `json:"severity"`
+	Title       string   `json:"title"`
+	Cause       string   `json:"cause"`
+	FixSteps    []string `json:"fix_steps"`
+	FixActionID string   `json:"fix_action_id,omitempty"`
+	FixLabel    string   `json:"fix_label,omitempty"`
+	Source      string   `json:"source,omitempty"`
+	Snippet     string   `json:"snippet,omitempty"`
+	AppID       string   `json:"appid,omitempty"`
+	Count       int      `json:"count"`
+}
+
+type ErrDBStats struct {
+	CuratedRules      int `json:"curated_rules"`
+	SteamEResults     int `json:"steam_eresults"`
+	NamedHRESULT      int `json:"named_hresult"`
+	NamedNTSTATUS     int `json:"named_ntstatus"`
+	NamedVkResults    int `json:"named_vkresults"`
+	NamedLinuxErrno   int `json:"named_linux_errno"`
+	NamedPOSIXSignals int `json:"named_posix_signals"`
+	DecoderFamilies   int `json:"decoder_families"`
+	NumericCodeSpace  string `json:"numeric_code_space"`
+}
+
 type AuditReport struct {
 	Version                   string          `json:"version"`
 	Timestamp                 string          `json:"timestamp"`
@@ -216,6 +264,9 @@ type AuditReport struct {
 	Games                     []GameInfo      `json:"games"`
 	Env                       EnvironmentInfo `json:"env"`
 	Issues                    []Issue         `json:"issues"`
+	LogMatches                []ErrMatch      `json:"log_matches"`
+	ErrDBStats                ErrDBStats      `json:"errdb_stats"`
+	CompatProfiles            []CompatProfile `json:"compat_profiles"`
 	Fixes                     FixQueue        `json:"fixes"`
 	PrivilegedFixes           []PrivilegedFix `json:"privileged_fixes"`
 	CntOK                     int             `json:"cnt_ok"`

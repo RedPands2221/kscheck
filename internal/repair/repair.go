@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/RedPands2221/kscheck/internal/audit"
@@ -461,6 +463,185 @@ func UninstallSystemdTimer(dryRun bool) []types.ActionResult {
 	}
 	if len(out) == 0 {
 		return []types.ActionResult{{OK: true, Level: "INFO", Message: "Brak timera systemd do usuniecia."}}
+	}
+	return out
+}
+
+func RepairRuntimes(rep *types.AuditReport, dryRun bool) []types.ActionResult {
+	baseIDs := []struct {
+		id   string
+		name string
+	}{
+		{types.SteamworksRedistAppID, "Steamworks Common Redistributables"},
+		{"1070560", "Steam Linux Runtime 1.0 (scout)"},
+		{"1391110", "Steam Linux Runtime 2.0 (soldier)"},
+		{"1628350", "Steam Linux Runtime 3.0 (sniper)"},
+	}
+	installed := map[string]string{}
+	if rep != nil {
+		for _, g := range rep.Games {
+			installed[g.AppID] = g.Name
+		}
+	}
+	targets := make([]struct{ id, name string }, 0, 6)
+	seen := map[string]bool{}
+	for _, b := range baseIDs {
+		if _, ok := installed[b.id]; ok || len(installed) == 0 {
+			targets = append(targets, b)
+			seen[b.id] = true
+		}
+	}
+	// Dolacz zainstalowane nowsze Steam Linux Runtime (np. 4183110 = 4.0)
+	if rep != nil {
+		for _, g := range rep.Games {
+			if seen[g.AppID] || g.AppID == types.DefaultSpacewarSkipID {
+				continue
+			}
+			if strings.HasPrefix(g.Name, "Steam Linux Runtime") {
+				targets = append(targets, struct{ id, name string }{g.AppID, g.Name})
+				seen[g.AppID] = true
+			}
+		}
+	}
+	if len(targets) == 0 {
+		targets = baseIDs
+	}
+	out := make([]types.ActionResult, 0, len(targets))
+	for i, t := range targets {
+		if i > 0 && !dryRun {
+			time.Sleep(1200 * time.Millisecond)
+		}
+		ar := LaunchSteamURI("steam://validate/"+t.id, rep.SteamMode, dryRun)
+		ar.Message = fmt.Sprintf("[%s] %s -> %s", t.id, t.name, ar.Message)
+		out = append(out, ar)
+	}
+	return out
+}
+
+func CleanShaderCache(rep *types.AuditReport, appid string, dryRun bool) []types.ActionResult {
+	if rep.SteamRunning && !dryRun {
+		return []types.ActionResult{{OK: false, Level: "UWAGA", Message: "Najpierw calkowicie zamknij Steam (Steam -> Zakoncz)."}}
+	}
+	if appid == types.DefaultSpacewarSkipID {
+		return []types.ActionResult{{OK: false, Level: "UWAGA", Message: "AppID 480 jest pomijany."}}
+	}
+	var targets []string
+	seen := map[string]bool{}
+	for _, lib := range rep.Libraries {
+		scRoot := filepath.Join(lib.Path, "steamapps", "shadercache")
+		if appid != "" {
+			p := filepath.Join(scRoot, appid)
+			if st, err := os.Stat(p); err == nil && st.IsDir() && !seen[p] {
+				seen[p] = true
+				targets = append(targets, p)
+			}
+			continue
+		}
+		entries, err := os.ReadDir(scRoot)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == types.DefaultSpacewarSkipID {
+				continue
+			}
+			if _, err := strconv.Atoi(e.Name()); err != nil {
+				continue
+			}
+			p := filepath.Join(scRoot, e.Name())
+			if !seen[p] {
+				seen[p] = true
+				targets = append(targets, p)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return []types.ActionResult{{OK: true, Level: "INFO", Message: "Brak katalogow shadercache do odswiezenia."}}
+	}
+	ts := Stamp()
+	out := make([]types.ActionResult, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, SafeBackupMove(t, ts, dryRun))
+	}
+	return out
+}
+
+func matchHungTarget(cmdline []byte) (bool, string) {
+	if len(cmdline) == 0 {
+		return false, ""
+	}
+	parts := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+	if len(parts) == 0 {
+		return false, ""
+	}
+	base0 := filepath.Base(parts[0])
+	joined := strings.Join(parts, " ")
+	if base0 == "wineserver" || base0 == "wineserver64" {
+		return true, "wineserver"
+	}
+	if base0 == "steam-runtime-supervisor" {
+		return true, "steam-runtime-supervisor"
+	}
+	if strings.Contains(joined, "/proton ") && strings.Contains(strings.ToLower(joined), "waitforexitandrun") {
+		return true, "proton"
+	}
+	return false, ""
+}
+
+// StopHungProcesses wysyla bezpiecznie SIGTERM wylacznie do procesow Wine/Proton obecnego uzytkownika.
+func StopHungProcesses(dryRun bool) []types.ActionResult {
+	myUID := os.Getuid()
+	myPID := os.Getpid()
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return []types.ActionResult{{OK: false, Level: "BLAD", Message: "Nie mozna odczytac /proc: " + err.Error()}}
+	}
+	var found []struct {
+		pid  int
+		kind string
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == myPID || pid <= 1 {
+			continue
+		}
+		pdir := filepath.Join("/proc", e.Name())
+		info, err := os.Stat(pdir)
+		if err != nil {
+			continue
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(st.Uid) != myUID {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(pdir, "cmdline"))
+		if err != nil {
+			continue
+		}
+		if matched, kind := matchHungTarget(b); matched {
+			found = append(found, struct {
+				pid  int
+				kind string
+			}{pid: pid, kind: kind})
+		}
+	}
+	if len(found) == 0 {
+		return []types.ActionResult{{OK: true, Level: "INFO", Message: "Nie wykryto wiszacych procesow Wine / Proton / supervisor."}}
+	}
+	out := make([]types.ActionResult, 0, len(found))
+	for _, f := range found {
+		if dryRun {
+			out = append(out, types.ActionResult{OK: true, Level: "OK", Message: fmt.Sprintf("[DRY-RUN] Wyslalbym SIGTERM do PID %d (%s)", f.pid, f.kind)})
+			continue
+		}
+		if err := syscall.Kill(f.pid, syscall.SIGTERM); err != nil {
+			out = append(out, types.ActionResult{OK: false, Level: "UWAGA", Message: fmt.Sprintf("Nie udalo sie zakonczyc PID %d (%s): %s", f.pid, f.kind, err.Error())})
+		} else {
+			out = append(out, types.ActionResult{OK: true, Level: "OK", Message: fmt.Sprintf("Wyslano SIGTERM do PID %d (%s)", f.pid, f.kind)})
+		}
 	}
 	return out
 }

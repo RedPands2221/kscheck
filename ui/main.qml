@@ -17,9 +17,13 @@ ApplicationWindow {
     // ---- Reactive State ----
     property int currentPage: 0
     property string activeTheme: "aurora"
-    property var reportData: ({ games: [], libraries: [], issues: [], privileged_fixes: [], fixes: { empty_download_dirs: [], incomplete_compatdirs: [], orphan_compatdirs: [], validate_ids: [], manual_commands: [], broken_symlinks: [] }, env: { core: { gpus: [] }, proton_logs: [], vulkan_icds: [], dri_nodes: [], custom_proton_tools: [] }, cnt_ok: 0, cnt_warn: 0, cnt_fail: 0, health_score: 0, scan_duration_ms: 0 })
+    property var reportData: ({ games: [], libraries: [], issues: [], log_matches: [], errdb_stats: {}, compat_profiles: [], privileged_fixes: [], fixes: { empty_download_dirs: [], incomplete_compatdirs: [], orphan_compatdirs: [], validate_ids: [], manual_commands: [], broken_symlinks: [] }, env: { core: { gpus: [] }, proton_logs: [], vulkan_icds: [], dri_nodes: [], custom_proton_tools: [] }, cnt_ok: 0, cnt_warn: 0, cnt_fail: 0, health_score: 0, scan_duration_ms: 0 })
     property var testResults: []
     property var exeResult: ({})
+    property var diagResult: ({ matches: [], stats: {} })
+    property int diagSubTab: 0
+    property string profileFilter: "ALL"
+    property var selectedProfileIDs: []
     property var updateInfo: ({})
     property var configData: ({ theme: "aurora", notify_on_issues: true, auto_check_updates: true, show_benign_steam_appid: false, low_space_warn_gb: 10, auto_check_hours: 6 })
     property var encyclopedia: []
@@ -122,6 +126,76 @@ ApplicationWindow {
         return mx
     }
 
+    function toggleProfileID(pid) {
+        var arr = selectedProfileIDs.slice()
+        var idx = arr.indexOf(pid)
+        if (idx >= 0) arr.splice(idx, 1)
+        else arr.push(pid)
+        selectedProfileIDs = arr
+    }
+
+    function filteredProfiles() {
+        var list = (reportData && reportData.compat_profiles) ? reportData.compat_profiles : []
+        if (profileFilter === "ALL") return list
+        if (profileFilter === "REC") return list.filter(function(p) { return Boolean(p.recommended) })
+        return list.filter(function(p) { return p.category === profileFilter })
+    }
+
+    function combinedLaunchOption() {
+        var list = (reportData && reportData.compat_profiles) ? reportData.compat_profiles : []
+        var envs = []
+        var wrappers = []
+        var trailing = []
+        for (var i = 0; i < list.length; i++) {
+            var p = list[i]
+            if (selectedProfileIDs.indexOf(p.id) === -1 || !p.launch_option) continue
+            var parts = String(p.launch_option).split("%command%")
+            var before = (parts[0] || "").trim()
+            var after = (parts[1] || "").trim()
+            if (before) {
+                if (before.indexOf("gamescope ") === 0) {
+                    wrappers.push(before)
+                } else {
+                    var toks = before.split(/\s+/)
+                    for (var j = 0; j < toks.length; j++) {
+                        var t = toks[j]
+                        if (!t) continue
+                        if (t.indexOf("=") > 0) {
+                            if (envs.indexOf(t) === -1) envs.push(t)
+                        } else {
+                            if (wrappers.indexOf(t) === -1) wrappers.push(t)
+                        }
+                    }
+                }
+            }
+            if (after && trailing.indexOf(after) === -1) trailing.push(after)
+        }
+        var cmd = []
+        if (envs.length > 0) cmd.push(envs.join(" "))
+        if (wrappers.length > 0) cmd.push(wrappers.join(" "))
+        cmd.push("%command%")
+        if (trailing.length > 0) cmd.push(trailing.join(" "))
+        return cmd.join(" ")
+    }
+
+    function confirmFixAction(actionId, label, appid) {
+        if (!actionId) return
+        var gid = appid ? String(appid) : ""
+        if (actionId.indexOf("priv:") === 0) {
+            openConfirm(label || "Naprawa Linux Core", "Wymaga uprawnień root (Polkit / pkexec)", "Uruchamia bezpieczną, ściśle określoną zmianę systemową przez natywne okno Polkit.", "", true, function() { backend.runFixAction(actionId, gid) })
+        } else if (actionId === "clean_shaders") {
+            openConfirm("Odśwież shadercache", gid ? ("AppID " + gid) : "Wszystkie katalogi shadercache", "Przeniesie cache shaderów do kopii zapasowej .bak_<data>. Wymaga zamkniętego Steam.", "", false, function() { backend.runFixAction(actionId, gid) })
+        } else if (actionId === "clean_cache") {
+            openConfirm("Odśwież cache Steam", "htmlcache / httpcache / appinfo.vdf", "Przeniesie pamięć podręczną Steam do kopii zapasowej .bak_<data>. Wymaga zamkniętego Steam.", "", false, function() { backend.runFixAction(actionId, gid) })
+        } else if (actionId === "reset_prefix") {
+            openConfirm("Reset prefiksu Proton", gid ? ("AppID " + gid) : "Wybierz grę w zakładce Gry", "Przeniesie compatdata/<ID> do kopii zapasowej .bak_<data>. Wymaga zamkniętego Steam.", "", false, function() { backend.runFixAction(actionId, gid) })
+        } else if (actionId === "stop_hung") {
+            openConfirm("Zakończ wiszące procesy Wine/Proton", "Bezpieczny sygnał SIGTERM", "Kończy wyłącznie procesy wineserver, steam-runtime-supervisor oraz proton należące do bieżącego użytkownika (bez kill -9 i bez zamykania Steam).", "", false, function() { backend.runFixAction(actionId, gid) })
+        } else {
+            backend.runFixAction(actionId, gid)
+        }
+    }
+
     function openConfirm(title, subtitle, body, cmd, needsRoot, cb) {
         modalTitle = title
         modalSubtitle = subtitle || ""
@@ -171,6 +245,7 @@ ApplicationWindow {
         function onStateChanged() { syncState() }
         function onTestsUpdated() { try { testResults = JSON.parse(backend.testsJson || "[]") } catch (e) {} }
         function onExeResultChanged() { try { exeResult = JSON.parse(backend.exeResultJson || "{}") } catch (e) {} }
+        function onDiagResultChanged() { try { diagResult = JSON.parse(backend.diagResultJson || "{}") } catch (e) {} }
         function onUpdateInfoChanged() { try { updateInfo = JSON.parse(backend.updateJson || "{}") } catch (e) {} }
         function onKernelLogsReady(txt) { kernelLogText = txt }
         function onLogAdded(sev, msg) {
@@ -504,7 +579,7 @@ ApplicationWindow {
                         { idx: 2, icon: "repair", label: "Auto-Naprawa" },
                         { idx: 3, icon: "cpu", label: "Linux Core" },
                         { idx: 4, icon: "activity", label: "Testy na żywo" },
-                        { idx: 5, icon: "search-file", label: "Brak .exe" },
+                        { idx: 5, icon: "search-file", label: "Diagnoza błędów" },
                         { idx: 6, icon: "settings", label: "Aktualizacje i Opcje" },
                         { idx: 7, icon: "book", label: "Logi i pomoc" }
                     ]
@@ -660,7 +735,7 @@ ApplicationWindow {
                                 "Auto-Naprawa i Root / Polkit",
                                 "Linux Core i Kernel",
                                 "Aktywne testy równoległe",
-                                "Diagnostyka Missing game executable",
+                                "Diagnoza błędów i Missing .exe",
                                 "Aktualizacje i Auto-Konfiguracja",
                                 "Logi i encyklopedia"
                             ][win.currentPage]
@@ -798,7 +873,7 @@ ApplicationWindow {
                                     RowLayout {
                                         spacing: 8; Layout.topMargin: 4
                                         ActionBtn { iconName: "cpu"; text: "Linux Core"; height: 33; onClicked: win.currentPage = 3 }
-                                        ActionBtn { iconName: "search-file"; text: "Diagnozuj .exe"; height: 33; onClicked: win.currentPage = 5 }
+                                        ActionBtn { iconName: "search-file"; text: "Analizuj błąd"; height: 33; onClicked: { win.diagSubTab = 0; win.currentPage = 5 } }
                                         ActionBtn { iconName: "download"; text: "Sprawdź aktualizacje"; height: 33; enabled: !backend.busy; onClicked: backend.checkUpdates() }
                                     }
                                 }
@@ -1080,6 +1155,24 @@ ApplicationWindow {
                                     Item { Layout.fillWidth: true }
                                     Text { text: backend.dryRun ? "Tryb bezpiecznego podglądu" : "Zmiany tworzą kopie .bak"; color: theme.muted; font.pixelSize: 11 }
                                 }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: theme.border; Layout.topMargin: 4; Layout.bottomMargin: 2 }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "Szybkie akcje:"; color: theme.muted; font.pixelSize: 11; font.bold: true }
+                                    ActionBtn {
+                                        iconName: "refresh"; text: "Napraw Runtime + Redist"; height: 32; enabled: !backend.busy
+                                        onClicked: openConfirm("Weryfikacja Runtime + Redist", "Oficjalne pakiety Steam", "Kolejkuje weryfikację Steamworks Redistributables (228980) oraz zainstalowanych Steam Linux Runtime (scout / soldier / sniper / 4.0).", "", false, function() { backend.repairRuntimes() })
+                                    }
+                                    ActionBtn {
+                                        iconName: "sparkle"; text: "Odśwież shadercache"; height: 32; enabled: !backend.busy
+                                        onClicked: win.confirmFixAction("clean_shaders", "Odśwież shadercache", "")
+                                    }
+                                    ActionBtn {
+                                        iconName: "alert"; text: "Zakończ wiszące Wine/Proton"; height: 32; enabled: !backend.busy
+                                        onClicked: win.confirmFixAction("stop_hung", "Zakończ wiszące procesy Wine/Proton", "")
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                }
                             }
                         }
 
@@ -1203,6 +1296,7 @@ ApplicationWindow {
                                     }
                                     Text { text: win.coreInfo.cpu_model || "Procesor"; color: theme.text; font.bold: true; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                     Text { text: "Wątki: " + (win.coreInfo.cpu_threads || "?") + "  ·  Governor: " + (win.coreInfo.cpu_governor || "?") + "  ·  Uptime: " + (win.coreInfo.uptime_human || "?"); color: theme.muted; font.pixelSize: 12 }
+                                    Text { text: "ISA: SSE4.2=" + (win.coreInfo.has_sse42 ? "TAK" : "NIE") + " · AVX=" + (win.coreInfo.has_avx ? "TAK" : "NIE") + " · AVX2=" + (win.coreInfo.has_avx2 ? "TAK" : "NIE"); color: theme.muted; font.pixelSize: 11; font.family: "monospace" }
                                     Text { text: "sched_ext: " + (win.coreInfo.sched_ext_state || "nieaktywny") + (win.coreInfo.sched_ext_ops ? (" (" + win.coreInfo.sched_ext_ops + ")") : ""); color: theme.accent2; font.pixelSize: 12; font.family: "monospace" }
                                 }
                             }
@@ -1228,16 +1322,19 @@ ApplicationWindow {
                                 Layout.fillWidth: true; implicitHeight: gpuCol.implicitHeight + 32
                                 ColumnLayout {
                                     id: gpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 7
-                                    RowLayout { spacing: 10
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 10
                                         IconBadge { iconName: "activity"; tint: theme.ok; boxSize: 32; iconSize: 16 }
                                         Pill { label: "GPU, WAYLAND & POLKIT"; badgeColor: theme.ok }
+                                        Item { Layout.fillWidth: true }
+                                        ActionBtn { iconName: "sparkle"; text: "Obejścia GPU / CPU"; height: 28; onClicked: { win.diagSubTab = 2; win.currentPage = 5 } }
                                     }
                                     Repeater {
                                         model: win.coreInfo.gpus || []
-                                        delegate: Text { text: modelData.card + ": " + modelData.vendor + " (sterownik: " + (modelData.driver || "?") + ")"; color: theme.text; font.bold: true; font.pixelSize: 12 }
+                                        delegate: Text { text: modelData.card + ": " + modelData.vendor + " (" + (modelData.driver || "?") + (modelData.vram_bytes ? (", " + win.fmtBytes(modelData.vram_bytes) + " VRAM") : "") + ")"; color: theme.text; font.bold: true; font.pixelSize: 12 }
                                     }
                                     Text { text: "Vulkan ICD: " + ((win.envInfo.vulkan_icds || []).length) + "  ·  /dev/dri rw: " + (win.envInfo.dri_rw_ok ? "OK" : "BRAK") + "  ·  XWayland: " + (win.envInfo.xwayland_present ? "OK" : "BRAK"); color: theme.muted; font.pixelSize: 12 }
-                                    Text { text: "Audio: " + (win.envInfo.audio_server || "brak") + "  ·  Polkit: " + (win.coreInfo.polkit_agent || "brak agenta"); color: theme.accent; font.pixelSize: 12; font.family: "monospace" }
+                                    Text { text: "Audio: " + (win.envInfo.audio_server || "brak") + "  ·  Polkit: " + (win.coreInfo.polkit_agent || "brak agenta"); color: theme.accent; font.pixelSize: 12; font.family: "monospace"; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }
                             }
 
@@ -1252,6 +1349,7 @@ ApplicationWindow {
                                     Text { text: "vm.max_map_count = " + (win.coreInfo.max_map_count !== null && win.coreInfo.max_map_count !== undefined ? win.coreInfo.max_map_count : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                     Text { text: "split_lock_mitigate = " + (win.coreInfo.split_lock_mitigate !== null && win.coreInfo.split_lock_mitigate !== undefined ? win.coreInfo.split_lock_mitigate : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                     Text { text: "inotify.max_user_watches = " + (win.coreInfo.inotify_max_watches !== null && win.coreInfo.inotify_max_watches !== undefined ? win.coreInfo.inotify_max_watches : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
+                                    Text { text: "userns_clone = " + (win.coreInfo.userns_clone !== null && win.coreInfo.userns_clone !== undefined ? win.coreInfo.userns_clone : "domyślnie") + "  ·  THP = " + (win.coreInfo.transparent_hugepage || "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                     Text { text: "nofile hard = " + (win.coreInfo.nofile_unlimited ? "unlimited" : (win.coreInfo.nofile_hard || "?")) + "  ·  fstrim.timer = " + (win.coreInfo.fstrim_timer_active || "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                 }
                             }
@@ -1355,75 +1453,390 @@ ApplicationWindow {
                     }
                 }
 
-                // === 5: BRAK .EXE ===
+                // === 5: DIAGNOZA BŁĘDÓW & MISSING .EXE ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
-                        Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
-                            implicitHeight: exC.implicitHeight + 36
-                            ColumnLayout {
-                                id: exC; anchors.fill: parent; anchors.margins: 18; spacing: 12
-                                RowLayout {
-                                    spacing: 12
-                                    IconBadge { iconName: "search-file"; tint: theme.accent; boxSize: 36; iconSize: 18 }
-                                    ColumnLayout {
-                                        spacing: 1
-                                        Text { text: "Diagnostyka „Missing game executable”"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                        Text { text: "Wykrywa różnice wielkości liter na ext4/btrfs, wstrzymane pobieranie, pusty folder oraz brak Protona."; color: theme.muted; font.pixelSize: 12 }
+
+                        // Sub-tab switch + engine stats pill
+                        RowLayout {
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; spacing: 8
+                            ActionBtn { iconName: "sparkle"; text: "Analizator błędów"; primary: win.diagSubTab === 0; onClicked: win.diagSubTab = 0 }
+                            ActionBtn { iconName: "search-file"; text: "Brak .exe"; primary: win.diagSubTab === 1; onClicked: win.diagSubTab = 1 }
+                            ActionBtn { iconName: "cpu"; text: "Obejścia GPU / CPU"; primary: win.diagSubTab === 2; onClicked: win.diagSubTab = 2 }
+                            Item { Layout.fillWidth: true }
+                            Pill {
+                                visible: Boolean(reportData.errdb_stats && reportData.errdb_stats.curated_rules)
+                                iconName: "zap"
+                                label: ((reportData.errdb_stats && reportData.errdb_stats.curated_rules) || 0) + " reguł · " + ((reportData.errdb_stats && reportData.errdb_stats.decoder_families) || 9) + " dekoderów"
+                                badgeColor: theme.accent2
+                            }
+                        }
+
+                        // Sub-tab 0: Universal Error / Code Analyzer + Auto Log Scanner
+                        ColumnLayout {
+                            visible: win.diagSubTab === 0
+                            Layout.fillWidth: true; spacing: 16
+
+                            Card {
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                                implicitHeight: daCol.implicitHeight + 36
+                                ColumnLayout {
+                                    id: daCol; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 12
+                                        IconBadge { iconName: "sparkle"; tint: theme.accent; boxSize: 36; iconSize: 18 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: "Analizator błędów Steam / Proton / GPU / Linux"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                            Text { text: "Wklej kod błędu lub fragment logu — dekoduje dowolny 32-bit HRESULT/DXGI/D3D/NTSTATUS, VkResult, EResult (1–127), sygnały POSIX, errno, HTTP oraz brakujące .dll/.so."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true; height: 96; radius: 10
+                                        color: theme.bg; border.color: theme.border; border.width: 1
+                                        ScrollView {
+                                            anchors.fill: parent; anchors.margins: 8; clip: true
+                                            TextArea {
+                                                id: diagInp
+                                                color: theme.text; font.family: "monospace"; font.pixelSize: 12
+                                                wrapMode: Text.WrapAnywhere
+                                                placeholderText: "np. Application load error V:0000065432, 0x887A0005, 0xc000007b, VK_ERROR_DEVICE_LOST, EResult 84, EMFILE..."
+                                                placeholderTextColor: theme.muted
+                                                background: Rectangle { color: "transparent" }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 8
+                                        Repeater {
+                                            model: ["V:0000065432", "0x887A0005", "0xc000007b", "VK_ERROR_DEVICE_LOST", "EMFILE", "bwrap: namespace"]
+                                            delegate: Rectangle {
+                                                height: 28; radius: 8
+                                                implicitWidth: exLbl.implicitWidth + 18
+                                                color: exMa.containsMouse ? theme.cardAlt : theme.bg
+                                                border.width: 1; border.color: exMa.containsMouse ? theme.accent : theme.border
+                                                Text { id: exLbl; anchors.centerIn: parent; text: modelData; color: theme.muted; font.family: "monospace"; font.pixelSize: 11 }
+                                                MouseArea {
+                                                    id: exMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        var q = modelData === "V:0000065432" ? "Application load error V:0000065432" : modelData
+                                                        diagInp.text = q
+                                                        backend.diagnoseError(q)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        ActionBtn { iconName: "trash"; text: "Wyczyść"; height: 36; onClicked: { diagInp.text = ""; win.diagResult = ({ matches: [], stats: {} }) } }
+                                        ActionBtn { iconName: "search"; text: "Analizuj"; primary: true; height: 36; enabled: !backend.busy; onClicked: backend.diagnoseError(diagInp.text) }
                                     }
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
-                                    Rectangle {
-                                        Layout.fillWidth: true; height: 40; radius: 10
-                                        color: theme.bg; border.color: theme.border; border.width: 1
-                                        RowLayout {
-                                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
-                                            VecIcon { name: "folder"; size: 15; color: theme.muted }
-                                            TextInput {
-                                                id: exeInp; Layout.fillWidth: true
-                                                color: theme.text; font.family: "monospace"; font.pixelSize: 12; clip: true
-                                                onAccepted: backend.checkMissingExe(text)
-                                                Text {
-                                                    visible: !parent.text
-                                                    text: "/home/user/.local/share/Steam/steamapps/common/Sniper Elite 4/Launcher/SniperElite4.exe"
-                                                    color: theme.muted; font.family: "monospace"; font.pixelSize: 12
-                                                    elide: Text.ElideMiddle; width: parent.width
+                            }
+
+                            // Manual diagnosis results
+                            Card {
+                                visible: Boolean(win.diagResult && win.diagResult.matches && win.diagResult.matches.length > 0)
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                                implicitHeight: drCol.implicitHeight + 36
+                                ColumnLayout {
+                                    id: drCol; anchors.fill: parent; anchors.margins: 18; spacing: 11
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 10
+                                        IconBadge { iconName: "check"; tint: theme.accent; boxSize: 30; iconSize: 15 }
+                                        Text { text: "Wynik analizy (" + ((win.diagResult.matches || []).length) + ")"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                    }
+                                    Repeater {
+                                        model: (win.diagResult && win.diagResult.matches) ? win.diagResult.matches : []
+                                        delegate: Rectangle {
+                                            Layout.fillWidth: true; implicitHeight: dmRow.implicitHeight + 22; radius: 11; color: theme.cardAlt
+                                            border.width: 1; border.color: Qt.rgba(win.statusColor(modelData.severity).r, win.statusColor(modelData.severity).g, win.statusColor(modelData.severity).b, 0.38)
+                                            RowLayout {
+                                                id: dmRow; anchors.fill: parent; anchors.margins: 11; spacing: 12
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 4
+                                                    RowLayout {
+                                                        spacing: 7
+                                                        Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity) }
+                                                        Pill { label: modelData.category || "System"; badgeColor: theme.accent2 }
+                                                        Pill { visible: Boolean(modelData.count > 1); label: "x" + modelData.count; badgeColor: theme.muted }
+                                                    }
+                                                    Text { text: modelData.title; color: theme.text; font.bold: true; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    Text { text: modelData.cause; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    Repeater {
+                                                        model: modelData.fix_steps || []
+                                                        delegate: Text { text: "• " + modelData; color: theme.text; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    }
+                                                }
+                                                ActionBtn {
+                                                    visible: Boolean(modelData.fix_action_id)
+                                                    iconName: modelData.fix_action_id && modelData.fix_action_id.indexOf("priv:") === 0 ? "lock" : "repair"
+                                                    text: modelData.fix_label || "Napraw"
+                                                    primary: true; enabled: !backend.busy
+                                                    onClicked: win.confirmFixAction(modelData.fix_action_id, modelData.fix_label, modelData.appid)
                                                 }
                                             }
                                         }
                                     }
-                                    ActionBtn { iconName: "search"; text: "Diagnozuj"; primary: true; height: 40; enabled: !backend.busy; onClicked: backend.checkMissingExe(exeInp.text) }
+                                }
+                            }
+
+                            // Auto-detected log matches from reportData.log_matches
+                            Card {
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                                implicitHeight: lmCol.implicitHeight + 36
+                                ColumnLayout {
+                                    id: lmCol; anchors.fill: parent; anchors.margins: 18; spacing: 11
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 10
+                                        IconBadge { iconName: "terminal"; tint: (reportData.log_matches && reportData.log_matches.length > 0) ? theme.warn : theme.ok; boxSize: 30; iconSize: 15 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: "Automatycznie wykryte w logach Steam / Proton (" + ((reportData.log_matches || []).length) + ")"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                            Text { text: "Tylko oficjalne logi (content_log, compat_log, console_log, shader_log, ~/steam-*.log) — wrażliwe linie są automatycznie ukrywane."; color: theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
+                                        }
+                                        ActionBtn { iconName: "refresh"; text: "Przeskanuj"; height: 32; enabled: !backend.busy; onClicked: backend.scan() }
+                                    }
+
+                                    Rectangle {
+                                        visible: !reportData.log_matches || reportData.log_matches.length === 0
+                                        Layout.fillWidth: true; height: 50; radius: 10
+                                        color: Qt.rgba(theme.ok.r, theme.ok.g, theme.ok.b, 0.08)
+                                        border.width: 1; border.color: Qt.rgba(theme.ok.r, theme.ok.g, theme.ok.b, 0.28)
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
+                                            VecIcon { name: "check"; size: 17; color: theme.ok }
+                                            Text { text: "Nie wykryto znanych sygnatur błędów w bieżących logach Steam i Proton."; color: theme.ok; font.bold: true; font.pixelSize: 12; Layout.fillWidth: true }
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: (reportData.log_matches || []).slice(0, 15)
+                                        delegate: Rectangle {
+                                            Layout.fillWidth: true; implicitHeight: arRow.implicitHeight + 20; radius: 10; color: theme.cardAlt
+                                            border.width: 1; border.color: theme.border
+                                            RowLayout {
+                                                id: arRow; anchors.fill: parent; anchors.margins: 10; spacing: 12
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 3
+                                                    RowLayout {
+                                                        spacing: 6
+                                                        Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity) }
+                                                        Pill { label: modelData.source || "log"; badgeColor: theme.info }
+                                                        Pill { visible: Boolean(modelData.count > 1); label: "x" + modelData.count; badgeColor: theme.muted }
+                                                        Pill { visible: Boolean(modelData.appid); label: "AppID " + (modelData.appid || ""); badgeColor: theme.accent2 }
+                                                    }
+                                                    Text { text: modelData.title; color: theme.text; font.bold: true; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    Text { text: modelData.cause; color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    Text { visible: Boolean(modelData.snippet); text: modelData.snippet || ""; color: theme.muted; font.family: "monospace"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
+                                                }
+                                                ActionBtn {
+                                                    visible: Boolean(modelData.fix_action_id)
+                                                    iconName: modelData.fix_action_id && modelData.fix_action_id.indexOf("priv:") === 0 ? "lock" : "repair"
+                                                    text: modelData.fix_label || "Napraw"
+                                                    height: 32; enabled: !backend.busy
+                                                    onClicked: win.confirmFixAction(modelData.fix_action_id, modelData.fix_label, modelData.appid)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                        Card {
-                            visible: Boolean(exeResult && exeResult.findings && exeResult.findings.length > 0)
-                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
-                            implicitHeight: erC.implicitHeight + 36
-                            ColumnLayout {
-                                id: erC; anchors.fill: parent; anchors.margins: 18; spacing: 9
-                                Repeater {
-                                    model: (exeResult && exeResult.findings) ? exeResult.findings : []
-                                    delegate: RowLayout {
+
+                        // Sub-tab 1: Missing game executable
+                        ColumnLayout {
+                            visible: win.diagSubTab === 1
+                            Layout.fillWidth: true; spacing: 16
+
+                            Card {
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                                implicitHeight: exC.implicitHeight + 36
+                                ColumnLayout {
+                                    id: exC; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                    RowLayout {
+                                        spacing: 12
+                                        IconBadge { iconName: "search-file"; tint: theme.accent; boxSize: 36; iconSize: 18 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: "Diagnostyka „Missing game executable”"; color: theme.text; font.bold: true; font.pixelSize: 15 }
+                                            Text { text: "Wykrywa różnice wielkości liter na ext4/btrfs, wstrzymane pobieranie, pusty folder oraz brak Protona."; color: theme.muted; font.pixelSize: 12 }
+                                        }
+                                    }
+                                    RowLayout {
                                         Layout.fillWidth: true; spacing: 10
-                                        Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity); Layout.fillWidth: false; Layout.preferredWidth: implicitWidth }
-                                        Text { text: modelData.message; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 40; radius: 10
+                                            color: theme.bg; border.color: theme.border; border.width: 1
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                                                VecIcon { name: "folder"; size: 15; color: theme.muted }
+                                                TextInput {
+                                                    id: exeInp; Layout.fillWidth: true
+                                                    color: theme.text; font.family: "monospace"; font.pixelSize: 12; clip: true
+                                                    onAccepted: backend.checkMissingExe(text)
+                                                    Text {
+                                                        visible: !parent.text
+                                                        text: "/home/user/.local/share/Steam/steamapps/common/Sniper Elite 4/Launcher/SniperElite4.exe"
+                                                        color: theme.muted; font.family: "monospace"; font.pixelSize: 12
+                                                        elide: Text.ElideMiddle; width: parent.width
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        ActionBtn { iconName: "search"; text: "Diagnozuj"; primary: true; height: 40; enabled: !backend.busy; onClicked: backend.checkMissingExe(exeInp.text) }
                                     }
                                 }
-                                ActionBtn {
-                                    visible: Boolean(exeResult && exeResult.matched_appid)
-                                    iconName: "refresh"; text: "Zweryfikuj w Steam (AppID " + (exeResult.matched_appid || "") + ")"
-                                    primary: true; Layout.topMargin: 6
-                                    onClicked: backend.validateGame(exeResult.matched_appid)
+                            }
+                            Card {
+                                visible: Boolean(exeResult && exeResult.findings && exeResult.findings.length > 0)
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                                implicitHeight: erC.implicitHeight + 36
+                                ColumnLayout {
+                                    id: erC; anchors.fill: parent; anchors.margins: 18; spacing: 9
+                                    Repeater {
+                                        model: (exeResult && exeResult.findings) ? exeResult.findings : []
+                                        delegate: RowLayout {
+                                            Layout.fillWidth: true; spacing: 10
+                                            Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity); Layout.fillWidth: false; Layout.preferredWidth: implicitWidth }
+                                            Text { text: modelData.message; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        }
+                                    }
+                                    ActionBtn {
+                                        visible: Boolean(exeResult && exeResult.matched_appid)
+                                        iconName: "refresh"; text: "Zweryfikuj w Steam (AppID " + (exeResult.matched_appid || "") + ")"
+                                        primary: true; Layout.topMargin: 6
+                                        onClicked: backend.validateGame(exeResult.matched_appid)
+                                    }
+                                    Rectangle {
+                                        visible: Boolean(exeResult && exeResult.exe_list && exeResult.exe_list.length > 0)
+                                        Layout.fillWidth: true; implicitHeight: elTxt.implicitHeight + 14; radius: 8; color: theme.bg
+                                        Text { id: elTxt; anchors.fill: parent; anchors.margins: 7; text: (exeResult && exeResult.exe_list) ? ("Znalezione .exe:\n" + exeResult.exe_list.join("\n")) : ""; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                                    }
                                 }
-                                Rectangle {
-                                    visible: Boolean(exeResult && exeResult.exe_list && exeResult.exe_list.length > 0)
-                                    Layout.fillWidth: true; implicitHeight: elTxt.implicitHeight + 14; radius: 8; color: theme.bg
-                                    Text { id: elTxt; anchors.fill: parent; anchors.margins: 7; text: (exeResult && exeResult.exe_list) ? ("Znalezione .exe:\n" + exeResult.exe_list.join("\n")) : ""; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                            }
+                        }
+
+                        // Sub-tab 2: GPU / CPU / Wayland Compatibility Workarounds & Launch Option Combiner
+                        ColumnLayout {
+                            visible: win.diagSubTab === 2
+                            Layout.fillWidth: true; spacing: 14
+
+                            // Generator / Combiner Bar
+                            Card {
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                                implicitHeight: prGen.implicitHeight + 32
+                                ColumnLayout {
+                                    id: prGen; anchors.fill: parent; anchors.margins: 16; spacing: 10
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 12
+                                        IconBadge { iconName: "cpu"; tint: theme.accent; boxSize: 34; iconSize: 17 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: "Obejścia kompatybilności GPU / CPU / Wayland (Steam Launch Options)"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                            Text { text: "Zaznacz jedno lub kilka obejść, aby złożyć gotową linię do Steam → Właściwości gry → Opcje uruchamiania (nic nie jest modyfikowane automatycznie)."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 8
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 38; radius: 9; color: theme.bg; border.color: win.selectedProfileIDs.length > 0 ? theme.accent : theme.border; border.width: 1
+                                            Text {
+                                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: win.selectedProfileIDs.length > 0 ? win.combinedLaunchOption() : "%command%  (wybierz profile poniżej, aby połączyć)"
+                                                color: win.selectedProfileIDs.length > 0 ? theme.accent : theme.muted
+                                                font.family: "monospace"; font.pixelSize: 12; elide: Text.ElideMiddle
+                                            }
+                                        }
+                                        ActionBtn { iconName: "trash"; text: "Wyczyść"; height: 38; enabled: win.selectedProfileIDs.length > 0; onClicked: win.selectedProfileIDs = [] }
+                                        ActionBtn { iconName: "check"; text: "Kopiuj linię"; primary: true; height: 38; enabled: win.selectedProfileIDs.length > 0; onClicked: backend.copyText(win.combinedLaunchOption()) }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 6
+                                        Repeater {
+                                            model: [
+                                                { id: "ALL", lbl: "Wszystkie" },
+                                                { id: "REC", lbl: "Zalecane" },
+                                                { id: "Starsze GPU", lbl: "Starsze GPU" },
+                                                { id: "Nowsze GPU", lbl: "Nowsze GPU" },
+                                                { id: "Multi-GPU", lbl: "Laptop / Multi-GPU" },
+                                                { id: "CPU", lbl: "CPU" },
+                                                { id: "Wayland/Obraz", lbl: "Wayland / FPS" },
+                                                { id: "Diagnostyka", lbl: "Diagnostyka" }
+                                            ]
+                                            delegate: ActionBtn {
+                                                text: modelData.lbl
+                                                primary: win.profileFilter === modelData.id
+                                                height: 30
+                                                onClicked: win.profileFilter = modelData.id
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                    }
+                                }
+                            }
+
+                            // Profile Cards
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24; spacing: 10
+                                Repeater {
+                                    model: win.filteredProfiles()
+                                    delegate: Card {
+                                        id: profCard
+                                        Layout.fillWidth: true; implicitHeight: pRow.implicitHeight + 28
+                                        readonly property bool isPicked: win.selectedProfileIDs.indexOf(modelData.id) !== -1
+                                        border.color: isPicked ? theme.accent : (modelData.recommended ? Qt.rgba(theme.ok.r, theme.ok.g, theme.ok.b, 0.45) : theme.border)
+                                        RowLayout {
+                                            id: pRow; anchors.fill: parent; anchors.margins: 14; spacing: 14
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 4
+                                                RowLayout {
+                                                    spacing: 7
+                                                    Pill { visible: Boolean(modelData.recommended); label: "ZALECANE"; badgeColor: theme.ok }
+                                                    Pill { label: modelData.category || "Profil"; badgeColor: theme.accent2 }
+                                                }
+                                                Text { text: modelData.title; color: theme.text; font.bold: true; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                Text { text: modelData.when_to_use; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                Text { visible: Boolean(modelData.reason); text: "Dopasowanie: " + (modelData.reason || ""); color: theme.ok; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                Rectangle {
+                                                    visible: Boolean(modelData.launch_option || modelData.kernel_hint)
+                                                    Layout.fillWidth: true; implicitHeight: pCmdTxt.implicitHeight + 12; radius: 7; color: theme.bg
+                                                    Text {
+                                                        id: pCmdTxt; anchors.fill: parent; anchors.margins: 6
+                                                        text: modelData.launch_option ? modelData.launch_option : modelData.kernel_hint
+                                                        color: modelData.launch_option ? theme.accent : theme.warn
+                                                        font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere
+                                                    }
+                                                }
+                                                Text { visible: Boolean(modelData.caveat); text: "Uwaga: " + (modelData.caveat || ""); color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                            }
+                                            ColumnLayout {
+                                                spacing: 6
+                                                Layout.preferredWidth: 108
+                                                ActionBtn {
+                                                    Layout.fillWidth: true; Layout.preferredWidth: 108
+                                                    visible: Boolean(modelData.launch_option)
+                                                    iconName: profCard.isPicked ? "check" : "sparkle"
+                                                    text: profCard.isPicked ? "Wybrane" : "Dodaj"
+                                                    primary: profCard.isPicked
+                                                    height: 32
+                                                    onClicked: win.toggleProfileID(modelData.id)
+                                                }
+                                                ActionBtn {
+                                                    Layout.fillWidth: true; Layout.preferredWidth: 108
+                                                    visible: Boolean(modelData.copyable && (modelData.launch_option || modelData.kernel_hint))
+                                                    text: "Kopiuj"
+                                                    height: 30
+                                                    onClicked: backend.copyText(modelData.launch_option ? modelData.launch_option : modelData.kernel_hint)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

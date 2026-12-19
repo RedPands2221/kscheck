@@ -13,6 +13,7 @@ import (
 	"github.com/RedPands2221/kscheck/internal/audit"
 	"github.com/RedPands2221/kscheck/internal/config"
 	"github.com/RedPands2221/kscheck/internal/env"
+	"github.com/RedPands2221/kscheck/internal/errdb"
 	"github.com/RedPands2221/kscheck/internal/repair"
 	"github.com/RedPands2221/kscheck/internal/tests"
 	"github.com/RedPands2221/kscheck/internal/types"
@@ -165,8 +166,17 @@ func formatReportText(rep types.AuditReport) string {
 			fmt.Fprintf(&b, "         %s\n", gi)
 		}
 	}
-	fmt.Fprintf(&b, "%s\nPODSUMOWANIE: OK=%d | UWAGA=%d | BLAD=%d | SCORE=%d/100\n%s\n",
-		sep, rep.CntOK, rep.CntWarn, rep.CntFail, rep.HealthScore, sep)
+	fmt.Fprintf(&b, "%s\nPODSUMOWANIE: OK=%d | UWAGA=%d | BLAD=%d | SCORE=%d/100 | SYGNATURY W LOGACH=%d\n%s\n",
+		sep, rep.CntOK, rep.CntWarn, rep.CntFail, rep.HealthScore, len(rep.LogMatches), sep)
+	if len(rep.LogMatches) > 0 {
+		fmt.Fprintf(&b, "%s\n4. Sygnatury bledow z logow Steam/Proton (%d)\n%s\n", sub, len(rep.LogMatches), sub)
+		for i, m := range rep.LogMatches {
+			if i >= 20 {
+				break
+			}
+			fmt.Fprintf(&b, "  [%s] %s (%s, x%d, %s)\n", m.Severity, m.Title, m.Category, m.Count, m.Source)
+		}
+	}
 	return b.String()
 }
 
@@ -237,7 +247,7 @@ func printSummary(rep types.AuditReport, clr bool, txtPath string, quiet bool) {
 		fmt.Printf("\n  Raport: %s\n", txtPath)
 	}
 	if rc > 0 {
-		fmt.Println("  GUI: kscheck-gui   |   Naprawa: kscheck --fix --dry-run   |   Update: kscheck --update")
+		fmt.Println("  GUI: kscheck-gui   |   Diagnoza: kscheck --diagnose \"kod\"   |   Naprawa: kscheck --fix --dry-run")
 	}
 	fmt.Println(strings.Repeat("=", 74))
 }
@@ -275,6 +285,13 @@ func main() {
 		flagResetPrefix   = flag.String("reset-prefix", "", "Przenies compatdata/<APPID> do kopii .bak_<data>")
 		flagValidate      = flag.String("validate", "", "Uruchom oficjalna weryfikacje steam://validate/<APPID>")
 		flagCheckExe      = flag.String("check-exe", "", "Diagnostyka bledu Missing game executable")
+		flagDiagnose      = flag.String("diagnose", "", "Analiza wklejonego bledu, kodu lub fragmentu logu")
+		flagScanLogs      = flag.Bool("scan-logs", false, "Skanuj oficjalne logi Steam i ~/steam-*.log pod katem bledow")
+		flagErrDBStats    = flag.Bool("errdb-stats", false, "Statystyki regul i dekoderow dynamicznych")
+		flagRepairRuntimes = flag.Bool("repair-runtimes", false, "Zweryfikuj Steam Linux Runtime + Redist (228980)")
+		flagCleanShaders  = flag.Bool("clean-shaders", false, "Przenies shadercache (opcjonalnie --appid) do kopii .bak_<data>")
+		flagStopHung      = flag.Bool("stop-hung", false, "Zakoncz wiszace procesy Wine/Proton biezacego uzytkownika (SIGTERM)")
+		flagProfiles      = flag.Bool("profiles", false, "Obejscia i profile kompatybilnosci GPU / CPU / Wayland (Steam Launch Options)")
 		flagPrivFixes     = flag.Bool("priv-fixes", false, "Lista napraw systemowych (pkexec/sudo)")
 		flagRunPrivFix    = flag.String("run-priv-fix", "", "Uruchom pojedyncza naprawe systemowa po ID (przez pkexec/sudo)")
 		flagSudoFix       = flag.Bool("sudo-fix", false, "Uruchom zalecane naprawy systemowe (pkexec/sudo)")
@@ -331,6 +348,72 @@ func main() {
 				fmt.Printf("   - %s\n", ln)
 			}
 			fmt.Println()
+		}
+		return
+	}
+	if *flagErrDBStats {
+		st := errdb.GetStats()
+		if *flagJSON {
+			printJSON(st)
+			return
+		}
+		fmt.Printf("Reguly kuratorowane: %d | Dekodery dynamiczne: %d rodzin\n", st.CuratedRules, st.DecoderFamilies)
+		fmt.Printf("Nazwane slowniki: EResult=%d | HRESULT/DXGI/D3D=%d | NTSTATUS=%d | VkResult=%d | errno=%d | POSIX=%d\n",
+			st.SteamEResults, st.NamedHRESULT, st.NamedNTSTATUS, st.NamedVkResults, st.NamedLinuxErrno, st.NamedPOSIXSignals)
+		fmt.Printf("Zakres kodow: %s\n", st.NumericCodeSpace)
+		return
+	}
+	if *flagDiagnose != "" {
+		matches := errdb.AnalyzeText(*flagDiagnose, "cli")
+		st := errdb.GetStats()
+		if *flagJSON {
+			printJSON(map[string]any{"query": *flagDiagnose, "stats": st, "matches": matches})
+			return
+		}
+		if len(matches) == 0 {
+			fmt.Println("Brak bezposredniego dopasowania — wklej pelniejsza linie bledu lub uruchom z PROTON_LOG=1.")
+			return
+		}
+		for _, m := range matches {
+			fmt.Printf("[%s] (%s) %s\n", m.Severity, m.Category, m.Title)
+			fmt.Printf("  Przyczyna: %s\n", m.Cause)
+			for _, s := range m.FixSteps {
+				fmt.Printf("  - %s\n", s)
+			}
+			if m.FixLabel != "" {
+				fmt.Printf("  Sugerowana akcja: %s (%s)\n", m.FixLabel, m.FixActionID)
+			}
+			fmt.Println()
+		}
+		return
+	}
+	if *flagScanLogs {
+		_, sroot := audit.DetectSteam(cfg.SteamMode, cfg.SteamRoot)
+		matches := errdb.ScanSystemLogs(sroot)
+		st := errdb.GetStats()
+		if *flagJSON {
+			printJSON(map[string]any{"stats": st, "matches": matches})
+			return
+		}
+		if len(matches) == 0 {
+			fmt.Println("[OK] Nie znaleziono znanych sygnatur bledow w dozwolonych logach Steam / ~/steam-*.log.")
+			return
+		}
+		for _, m := range matches {
+			fmt.Printf("[%s] x%d (%s) %s — %s\n", m.Severity, m.Count, m.Source, m.Title, m.Cause)
+		}
+		return
+	}
+	if *flagStopHung {
+		if confirm("Wyslac SIGTERM do wiszacych procesow Wine / Proton biezacego uzytkownika?", yes, *flagDryRun) {
+			res := repair.StopHungProcesses(*flagDryRun)
+			if *flagJSON {
+				printJSON(res)
+			} else {
+				for _, r := range res {
+					fmt.Printf("[%s] %s\n", r.Level, r.Message)
+				}
+			}
 		}
 		return
 	}
@@ -554,11 +637,51 @@ func main() {
 		if c.InotifyMaxWatches != nil {
 			fmt.Printf("  inotify.max_user_watches: %d\n", *c.InotifyMaxWatches)
 		}
+		if c.UsernsClone != nil {
+			fmt.Printf("  unprivileged_userns_clone: %d\n", *c.UsernsClone)
+		}
+		if c.TransparentHugepage != "" {
+			fmt.Printf("  THP:      %s\n", c.TransparentHugepage)
+		}
 		fmt.Printf("  fstrim.timer: %s | Polkit agent: %s\n", c.FstrimTimerActive, c.PolkitAgent)
+		fmt.Printf("  CPU ISA:  SSE4.2=%v AVX=%v AVX2=%v AVX-512=%v\n", c.HasSSE42, c.HasAVX, c.HasAVX2, c.HasAVX512)
 		for _, g := range c.GPUs {
-			fmt.Printf("  GPU: %s -> %s (%s)\n", g.Card, g.Vendor, g.Driver)
+			if g.VRAMBytes > 0 {
+				fmt.Printf("  GPU: %s -> %s (%s, VRAM: %s)\n", g.Card, g.Vendor, g.Driver, formatBytes(g.VRAMBytes))
+			} else {
+				fmt.Printf("  GPU: %s -> %s (%s)\n", g.Card, g.Vendor, g.Driver)
+			}
 		}
 		fmt.Println(strings.Repeat("=", 74))
+		return
+	}
+
+	if *flagProfiles {
+		if *flagJSON {
+			printJSON(rep.CompatProfiles)
+			return
+		}
+		fmt.Println(strings.Repeat("=", 74))
+		fmt.Println(colorize(clr, "1", "kscheck — Obejscia i profile kompatybilnosci GPU / CPU / Wayland"))
+		fmt.Println(strings.Repeat("=", 74))
+		for _, p := range rep.CompatProfiles {
+			tag := p.Category
+			if p.Recommended {
+				tag = colorize(clr, "32;1", "ZALECANE") + " | " + p.Category
+			}
+			fmt.Printf("  [%s] %s\n", tag, colorize(clr, "1", p.Title))
+			fmt.Printf("     Kiedy: %s\n", p.WhenToUse)
+			if p.LaunchOption != "" {
+				fmt.Printf("     Opcja Steam: %s\n", colorize(clr, "36", p.LaunchOption))
+			}
+			if p.KernelHint != "" {
+				fmt.Printf("     Wskazowka:   %s\n", p.KernelHint)
+			}
+			if p.Caveat != "" {
+				fmt.Printf("     Uwaga: %s\n", p.Caveat)
+			}
+			fmt.Println()
+		}
 		return
 	}
 
@@ -674,6 +797,36 @@ func main() {
 	if *flagCleanCache {
 		if confirm("Przeniesc cache Steam do kopii .bak?", yes, *flagDryRun) {
 			res := repair.CleanCache(&rep, *flagAppID, *flagDryRun)
+			if *flagJSON {
+				printJSON(res)
+			} else {
+				for _, r := range res {
+					fmt.Printf("[%s] %s\n", r.Level, r.Message)
+				}
+			}
+		}
+		return
+	}
+	if *flagCleanShaders {
+		prompt := "Przeniesc shadercache Steam do kopii .bak?"
+		if *flagAppID != "" {
+			prompt = "Przeniesc shadercache/" + *flagAppID + " do kopii .bak?"
+		}
+		if confirm(prompt, yes, *flagDryRun) {
+			res := repair.CleanShaderCache(&rep, *flagAppID, *flagDryRun)
+			if *flagJSON {
+				printJSON(res)
+			} else {
+				for _, r := range res {
+					fmt.Printf("[%s] %s\n", r.Level, r.Message)
+				}
+			}
+		}
+		return
+	}
+	if *flagRepairRuntimes {
+		if confirm("Wyslac oficjalna weryfikacje Steam Linux Runtime + Redist (228980)?", yes, *flagDryRun) {
+			res := repair.RepairRuntimes(&rep, *flagDryRun)
 			if *flagJSON {
 				printJSON(res)
 			} else {

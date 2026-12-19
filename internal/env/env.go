@@ -67,6 +67,19 @@ func readTrim(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
+func readActiveBracket(path string) string {
+	raw := readTrim(path)
+	if raw == "" {
+		return ""
+	}
+	if i := strings.IndexByte(raw, '['); i >= 0 {
+		if j := strings.IndexByte(raw[i+1:], ']'); j >= 0 {
+			return raw[i+1 : i+1+j]
+		}
+	}
+	return raw
+}
+
 func readInt(path string) *int {
 	s := readTrim(path)
 	if s == "" {
@@ -206,27 +219,51 @@ func detectGPUs() []types.GPUDevice {
 			continue
 		}
 		vendor := detectVendorName(readTrim(filepath.Join(m, "device", "vendor")))
+		devID := readTrim(filepath.Join(m, "device", "device"))
 		drv := ""
 		if link, err := os.Readlink(filepath.Join(m, "device", "driver")); err == nil {
 			drv = filepath.Base(link)
 		}
-		out = append(out, types.GPUDevice{Card: base, Vendor: vendor, Driver: drv})
+		var vram uint64
+		if raw := readTrim(filepath.Join(m, "device", "mem_info_vram_total")); raw != "" {
+			if v, err := strconv.ParseUint(raw, 10, 64); err == nil {
+				vram = v
+			}
+		}
+		out = append(out, types.GPUDevice{Card: base, Vendor: vendor, Driver: drv, DeviceID: devID, VRAMBytes: vram})
 	}
 	return out
 }
 
-func detectCPUInfo() (model string, threads int, governor string) {
+func detectCPUInfo() (model string, threads int, governor string, sse42, avx, avx2, avx512 bool) {
 	threads = runtime.NumCPU()
 	if f, err := os.Open("/proc/cpuinfo"); err == nil {
 		defer f.Close()
 		sc := bufio.NewScanner(f)
+		gotModel, gotFlags := false, false
 		for sc.Scan() {
 			ln := sc.Text()
-			if strings.HasPrefix(ln, "model name") {
+			if !gotModel && strings.HasPrefix(ln, "model name") {
 				if parts := strings.SplitN(ln, ":", 2); len(parts) == 2 {
 					model = strings.TrimSpace(parts[1])
-					break
+					gotModel = true
 				}
+			}
+			if !gotFlags && strings.HasPrefix(ln, "flags") {
+				if parts := strings.SplitN(ln, ":", 2); len(parts) == 2 {
+					flagSet := map[string]bool{}
+					for _, fl := range strings.Fields(parts[1]) {
+						flagSet[fl] = true
+					}
+					sse42 = flagSet["sse4_2"]
+					avx = flagSet["avx"]
+					avx2 = flagSet["avx2"]
+					avx512 = flagSet["avx512f"]
+					gotFlags = true
+				}
+			}
+			if gotModel && gotFlags {
+				break
 			}
 		}
 	}
@@ -491,12 +528,16 @@ func Detect(steamRoot, steamMode string) types.EnvironmentInfo {
 	}
 
 	// Linux Core Info
-	cpuModel, cpuThreads, cpuGov := detectCPUInfo()
+	cpuModel, cpuThreads, cpuGov, hasSSE42, hasAVX, hasAVX2, hasAVX512 := detectCPUInfo()
 	memT, memA, memPct, swapT, swapF, zram := detectMemAndSwap()
 	core := types.CoreInfo{
 		CPUModel:          cpuModel,
 		CPUThreads:        cpuThreads,
 		CPUGovernor:       cpuGov,
+		HasSSE42:          hasSSE42,
+		HasAVX:            hasAVX,
+		HasAVX2:           hasAVX2,
+		HasAVX512:         hasAVX512,
 		SchedExtState:     readTrim("/sys/kernel/sched_ext/state"),
 		SchedExtOps:       readTrim("/sys/kernel/sched_ext/root/ops"),
 		MemTotalBytes:     memT,
@@ -509,9 +550,11 @@ func Detect(steamRoot, steamMode string) types.EnvironmentInfo {
 		VFSCachePressure:  readInt("/proc/sys/vm/vfs_cache_pressure"),
 		MaxMapCount:       readInt64("/proc/sys/vm/max_map_count"),
 		SplitLockMitigate: readInt("/proc/sys/kernel/split_lock_mitigate"),
-		InotifyMaxWatches: readInt64("/proc/sys/fs/inotify/max_user_watches"),
-		FileMax:           readInt64("/proc/sys/fs/file-max"),
-		NvidiaModeset:     readTrim("/sys/module/nvidia_drm/parameters/modeset"),
+		InotifyMaxWatches:   readInt64("/proc/sys/fs/inotify/max_user_watches"),
+		FileMax:             readInt64("/proc/sys/fs/file-max"),
+		UsernsClone:         readInt("/proc/sys/kernel/unprivileged_userns_clone"),
+		TransparentHugepage: readActiveBracket("/sys/kernel/mm/transparent_hugepage/enabled"),
+		NvidiaModeset:       readTrim("/sys/module/nvidia_drm/parameters/modeset"),
 		PolkitAgent:       detectPolkitAgent(),
 		GPUs:              detectGPUs(),
 		UptimeHuman:       detectUptime(),
