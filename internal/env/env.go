@@ -333,9 +333,6 @@ func detectUptime() string {
 }
 
 func detectPolkitAgent() string {
-	if !Which("pgrep") {
-		return ""
-	}
 	agents := []string{
 		"polkit-kde-authentication-agent-1",
 		"hyprpolkitagent",
@@ -345,10 +342,26 @@ func detectPolkitAgent() string {
 		"xfce-polkit",
 		"polkit-mate-authentication-agent-1",
 	}
-	for _, a := range agents {
-		rc, _, _ := SafeRun(1*time.Second, "pgrep", "-f", a)
-		if rc == 0 {
-			return a
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		s := string(b)
+		for _, a := range agents {
+			if strings.Contains(s, a) {
+				return a
+			}
 		}
 	}
 	return ""

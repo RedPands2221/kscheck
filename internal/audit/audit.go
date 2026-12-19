@@ -190,10 +190,6 @@ func ListLibraries(steamRoot string) []string {
 }
 
 func IsSteamRunning() bool {
-	if env.Which("pgrep") {
-		rc, _, _ := env.SafeRun(2*time.Second, "pgrep", "-x", "steam")
-		return rc == 0
-	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return false
@@ -214,20 +210,30 @@ func IsSteamRunning() bool {
 }
 
 func findActiveProtonProcesses() []string {
-	if !env.Which("pgrep") {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
 		return nil
 	}
-	rc, out, _ := env.SafeRun(2*time.Second, "pgrep", "-af", `wineserver|/proton |/reaper SteamLaunch|steam-runtime-supervisor`)
-	if rc != 0 || strings.TrimSpace(out) == "" {
-		return nil
-	}
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) > 8 {
-		lines = lines[:8]
-	}
-	for i, l := range lines {
-		if len(l) > 140 {
-			lines[i] = l[:140]
+	var lines []string
+	for _, e := range entries {
+		if !e.IsDir() || len(lines) >= 8 {
+			continue
+		}
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		cl := strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " "))
+		if strings.Contains(cl, "wineserver") || strings.Contains(cl, "/proton ") ||
+			strings.Contains(cl, "/reaper SteamLaunch") || strings.Contains(cl, "steam-runtime-supervisor") {
+			ln := e.Name() + " " + cl
+			if len(ln) > 140 {
+				ln = ln[:140]
+			}
+			lines = append(lines, ln)
 		}
 	}
 	return lines
@@ -520,6 +526,21 @@ func Run(cfg types.Config) types.AuditReport {
 	}
 
 	mode, sroot := DetectSteam(cfg.SteamMode, cfg.SteamRoot)
+
+	// Rownolegly start skanowania logow + env.Detect zanim przejdziemy do bibliotek
+	var logMatches []types.ErrMatch
+	var envInfo types.EnvironmentInfo
+	var preWG sync.WaitGroup
+	preWG.Add(2)
+	go func() {
+		defer preWG.Done()
+		logMatches = errdb.ScanSystemLogs(sroot)
+	}()
+	go func() {
+		defer preWG.Done()
+		envInfo = env.Detect(sroot, mode)
+	}()
+
 	rep := types.AuditReport{
 		Version:   types.Version,
 		Timestamp: time.Now().Format("2006-01-02 15:04:05"),
@@ -527,7 +548,6 @@ func Run(cfg types.Config) types.AuditReport {
 		SteamMode: mode, SteamRoot: sroot,
 		SteamRunning:    IsSteamRunning(),
 		ActiveProcesses: findActiveProtonProcesses(),
-		Env:             env.Detect(sroot, mode),
 		CompatTools:     []string{},
 		Libraries:       []types.LibraryInfo{},
 		Games:           []types.GameInfo{},
@@ -881,6 +901,8 @@ func Run(cfg types.Config) types.AuditReport {
 		}(i, lp)
 	}
 	wg.Wait()
+	preWG.Wait()
+	rep.Env = envInfo
 
 	for _, r := range results {
 		rep.Libraries = append(rep.Libraries, r.lib)
@@ -975,9 +997,9 @@ func Run(cfg types.Config) types.AuditReport {
 		addIssue("INFO", "Porzadek", fmt.Sprintf("Znaleziono %d osieroconych prefiksow compatdata (po odinstalowanych grach).", len(rep.Fixes.OrphanCompatDirs)), "Mozesz je bezpiecznie zarchiwizowac (.bak) w panelu Linux Core.", "")
 	}
 
-	// Skanowanie dozwolonych logow Steam + ~/steam-*.log (bez plikow kont/tokenow!)
+	// Wyniki rownoleglego skanu dozwolonych logow Steam + ~/steam-*.log (bez plikow kont/tokenow!)
 	rep.ErrDBStats = errdb.GetStats()
-	rep.LogMatches = errdb.ScanSystemLogs(sroot)
+	rep.LogMatches = logMatches
 	if len(rep.LogMatches) > 0 {
 		errCnt, warnCnt := 0, 0
 		for _, m := range rep.LogMatches {

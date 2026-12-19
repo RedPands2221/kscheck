@@ -110,7 +110,7 @@ class GoBridge(QObject):
         self._busy = False
         self._progress_value = 0.0
         self._progress_text = "Gotowe"
-        self._version = "3.2.0"
+        self._version = "3.2.1"
         self._report_json = "{}"
         self._tests_json = "[]"
         self._exe_result_json = "{}"
