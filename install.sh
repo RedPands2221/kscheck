@@ -18,8 +18,12 @@ fi
 
 mkdir -p "$BIN_DIR"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "${SCRIPT_DIR}/kscheck" ]]; then
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+
+if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/kscheck" ]]; then
   cp "${SCRIPT_DIR}/kscheck" "$DEST"
 else
   if command -v curl >/dev/null 2>&1; then
@@ -40,7 +44,11 @@ case ":${PATH}:" in
     echo "[OK] Mozesz uruchomic narzedzie wpisujac: kscheck"
     ;;
   *)
-    echo "[UWAGA] Dodaj ponizsza linie do ~/.bashrc lub ~/.zshrc i otworz nowy terminal:"
+    if [[ "${SHELL:-}" == *fish* ]] || command -v fish >/dev/null 2>&1; then
+      echo "[UWAGA] Dodaj ~/.local/bin do PATH (fish):"
+      echo "  fish_add_path ~/.local/bin"
+    fi
+    echo "[UWAGA] Dla bash/zsh dodaj do ~/.bashrc lub ~/.zshrc:"
     echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
     ;;
 esac
