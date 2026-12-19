@@ -1,89 +1,58 @@
-# kscheck v2.0.0
+# kscheck v3.0.0
 
-Zaawansowane narzędzie (**Qt6/QML GUI + `curses` TUI + CLI**) do pełnej diagnostyki, aktywnych testów GPU/Steam, auto-konfiguracji i bezpiecznej naprawy **Steam / Proton** na Linuksie.
+Przebudowany od zera silnik w **Go** (`CGO_ENABLED=0`, skanowanie i testy równoległe na goroutines) + zupełnie nowy, dopracowany interfejs **Qt6 / QML (`kscheck-gui`)** dla **CachyOS**, **Arch Linux**, **KDE Plasma (Wayland / X11)**, **Hyprland**, **GNOME**, **SteamOS / Bazzite**, **Fedora**, **Debian / Ubuntu**.
 
-Zaprojektowane dla **CachyOS**, **Arch Linux**, **SteamOS / Bazzite**, **Fedora**, **Debian / Ubuntu**, **openSUSE** oraz środowisk **KDE Plasma (Wayland / X11)**, GNOME, Hyprland i Sway.
-
-> **Bezpieczeństwo:** `kscheck` i `kscheck-gui` nigdy nie uruchamiają się jako `root`. Naprawy systemowe (`vm.max_map_count`, `nofile`, `chown` katalogów Steam, grupy `video`/`render`, pakiety Vulkan) działają **wyłącznie na żądanie użytkownika przez `pkexec` (graficzne okno hasła Polkit na KDE/Wayland) lub `sudo` w CLI**. Aplikacja nie obchodzi DRM Steam i pomija `AppID 480` (`Spacewar`) w auto-naprawie.
+> **Bezpieczeństwo:** aplikacja nigdy nie uruchamia się jako `root`. Dostęp do **Linux Core** (`sysctl`, `limits.d`, `chown` wyłącznie na katalogach Steam, grupy `video`/`render`, `fstrim.timer`, pakiety Vulkan/`GameMode`/`MangoHud`) działa przez natywne okno hasła **Polkit (`pkexec`)** w GUI (lub `sudo` w CLI) z podglądem dokładnej komendy. Nie obchodzi DRM Steam i pomija `AppID 480` (`Spacewar`).
 
 ---
 
-## Co zawiera v2.0.0
+## Co nowego w v3.0.0
 
-### 1. Aplikacja okienkowa Qt6 / QML (`kscheck-gui`)
-- **Przegląd (Dashboard)** — animowany wskaźnik **Health Score (0–100)**, karty KPI, **Napraw wszystko (1 klik)**, **Skanuj ponownie**, **Uruchom testy**, przełącznik **DRY-RUN**, lista problemów z przyciskiem `Zweryfikuj` oraz paski dysków bibliotek.
-- **Gry i manifesty** — wyszukiwarka, filtry (`Wszystkie`, `Błędy`, `Uwagi`, `OK`, `Protony`), wysuwany panel szczegółów z przyciskami `Zweryfikuj w Steam`, `Reset prefiksu Proton (.bak)` oraz `Otwórz folder gry`.
-- **Auto-Naprawa + `pkexec` / Polkit** — dwie sekcje:
-  - *Bezpieczne naprawy użytkownika (bez hasła)*: puste `steamapps/downloading/`, niepełne `compatdata/` (`.bak_<data>`, bez `480`), kolejka `steam://validate/<ID>`, odświeżanie cache Steam, archiwizacja `~/steam-*.log`.
-  - *Naprawy systemowe (prosi o hasło przez `pkexec`)*: `vm.max_map_count=2147483642`, limit `nofile` (`esync`), grupy `video`/`render`, `chown` wyłącznie na wykrytych katalogach Steam oraz instalacja pakietów Vulkan / `GameMode` / `MangoHud`. Każda akcja pokazuje podgląd dokładnej komendy i prosi o potwierdzenie.
-- **Aktywne testy na żywo (`Testy na żywo`)** — uruchamia prawdziwe testy: **Vulkan** (`vulkaninfo --summary`), **OpenGL** (`glxinfo -B`), **zapisu w bibliotekach Steam**, **`/dev/dri/renderD*`**, **KDE/Wayland/XWayland/Audio (PipeWire/Pulse)**, **limitów jądra** oraz **łączności HTTPS z serwerami Steam**.
-- **Diagnostyka `Missing game executable` (`Brak .exe`)** — wykrywa różnice wielkości liter na `ext4`/`btrfs`, pusty katalog / `SizeOnDisk=0`, wstrzymane `StateFlags` (`566` / `1554` / `1026`), przeniesienie do innej biblioteki oraz ścieżkę innego użytkownika.
-- **Auto-Konfiguracja i integracja z KDE** — wykrywa Steam/Protony/`proton-cachyos`, zapisuje `~/.config/kscheck/config.json`, 5 motywów (`slate`, `cachy`, `emerald`, `amber`, `light`), skrót w menu aplikacji KDE (`kscheck.desktop`) i timer `systemd --user`.
-- **Logi i encyklopedia** — podgląd `last_report.txt` i `~/steam-*.log`, eksport raportu, archiwizacja logów oraz polska encyklopedia błędów (w tym `V/3/5/P:0000065432`, `Missing game executable`, KDE/Wayland, CachyOS).
-
-### 2. Narzędzie konsolowe (`kscheck` — `curses` TUI + CLI)
-- Pełny interfejs konsolowy bez zależności (`python3` stdlib), kompatybilny z Konsole, Kitty, Alacritty, Foot i TTY.
+- **Szybki silnik Go (`kscheck`)** — zero zależności runtime, równoległe skanowanie bibliotek/gier/prefiksów i testów GPU/sieci w milisekundach (`amd64` + `arm64`).
+- **Auto-Aktualizacja z weryfikacją SHA-256 (`kscheck --update`)** — pobiera nowe wydania z GitHub Releases, weryfikuje `SHA256SUMS`, atomowo podmienia binarkę (kopia `.prev`) i pakiet UI Qt6/QML.
+- **Zupełnie nowy wygląd Qt6 / QML (`kscheck-gui`)**:
+  - 6 dopracowanych motywów: **Midnight**, **CachyOS Aurora**, **KDE Dark**, **Emerald**, **Amber**, **Daylight**,
+  - subtelne tło ambient, animowany pierścień **Health Score (0–100)**, paski wykorzystania dysku/RAM i czasu skanu (`⚡ ms`),
+  - baner dostępnej aktualizacji w jednym kliknięciu,
+  - **8 zakładek**: *Przegląd*, *Gry i manifesty*, *Auto-Naprawa*, *Linux Core*, *Testy na żywo*, *Brak `.exe`*, *Aktualizacje i Opcje*, *Logi i pomoc*.
+- **Nowy panel `Linux Core`** — CPU / governor / CachyOS `sched_ext`, RAM / Swap / ZRAM / `swappiness`, GPU & sterownik, `vm.max_map_count`, `split_lock_mitigate`, `inotify.max_user_watches`, `nofile`, `fstrim.timer`, aktywny agent Polkit, archiwizacja osieroconych `compatdata/` oraz podgląd błędów jądra (`journalctl -k -b`).
+- **Lepsze checki i testy na żywo** — równoległe testy **Vulkan**, **OpenGL**, **zapisu bibliotek**, **`/dev/dri`**, **Wayland / XWayland / PipeWire / Polkit**, **limitów jądra**, **serwerów Steam HTTPS** oraz **zegara systemowego / TLS**.
 
 ---
 
 ## Pobranie i instalacja
 
-### Pełny pakiet (GUI Qt6/QML + CLI/TUI + skrót w menu KDE)
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/RedPands2221/kscheck/main/install.sh | bash
 ```
 
-Jeśli używasz powłoki **`fish`** (domyślnej w CachyOS) i `~/.local/bin` nie jest w `PATH`:
+Dla powłoki **`fish`** (CachyOS):
 
 ```fish
 fish_add_path ~/.local/bin
+kscheck-gui
 ```
 
-Dla `bash` / `zsh`:
+## Najważniejsze polecenia CLI (Go)
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
+kscheck-gui                         # nowoczesna aplikacja Qt6/QML (lub z menu KDE)
+kscheck                             # szybki skan + podsumowanie
+kscheck --scan                      # pełny raport tekstowy
+kscheck --json                      # pełny raport JSON
+kscheck --core                      # diagnostyka Linux Core
+kscheck --tests                     # równoległe testy GPU / zapisu / Wayland / Steam
+kscheck --kernel-logs               # ostatnie błędy jądra / GPU (journalctl -k -b)
+kscheck --fix --dry-run             # podgląd bezpiecznej auto-naprawy
+kscheck --fix                       # wykonanie bezpiecznej auto-naprawy
+kscheck --sudo-fix                  # zalecane naprawy Linux Core przez pkexec / sudo
+kscheck --check-exe "/sciezka.exe"  # diagnostyka Missing game executable
+kscheck --archive-orphans           # archiwizacja osieroconych compatdata (.bak)
+kscheck --check-update              # sprawdzenie nowej wersji na GitHub
+kscheck --update                    # auto-aktualizacja z weryfikacją SHA-256
+kscheck --init-config               # auto-konfiguracja ~/.config/kscheck/config.json
+kscheck --install-timer             # timer systemd --user
 ```
-
-### Sam plik konsolowy (CLI/TUI bez GUI)
-
-```bash
-mkdir -p ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/RedPands2221/kscheck/main/kscheck -o ~/.local/bin/kscheck
-chmod +x ~/.local/bin/kscheck
-```
-
-### Z `git clone`
-
-```bash
-git clone https://github.com/RedPands2221/kscheck.git && cd kscheck && ./install.sh
-```
-
----
-
-## Użycie
-
-```bash
-kscheck-gui                        # nowoczesna aplikacja Qt6/QML (lub z menu KDE: kscheck)
-kscheck-gui --dry-run              # aplikacja GUI w trybie symulacji (bez zmian)
-kscheck --gui                      # uruchamia kscheck-gui
-kscheck                            # pełnoekranowe TUI konsolowe (curses)
-kscheck --tests                    # aktywne testy Vulkan / OpenGL / zapisu / Wayland / Steam
-kscheck --sudo-fix                 # zalecane naprawy systemowe (pkexec / sudo)
-kscheck --fix --dry-run            # podgląd bezpiecznej auto-naprawy
-kscheck --fix                      # bezpieczna auto-naprawa z potwierdzeniem
-kscheck --auto --quiet --notify    # cichy check + powiadomienie (notify-send / kdialog)
-kscheck --check-exe "/sciezka.exe" # diagnostyka "Missing game executable"
-kscheck --json                     # pełny raport JSON
-kscheck --init-config              # auto-konfiguracja ~/.config/kscheck/config.json
-```
-
-## Wymagania
-
-- `python3` (3.8+, biblioteka standardowa dla `kscheck` CLI/TUI)
-- Dla `kscheck-gui`: **`PySide6`** (Qt6/QML — na CachyOS/Arch: `sudo pacman -S pyside6`, na CachyOS często już zainstalowane)
-- Opcjonalnie: `polkit` (`pkexec`), `vulkan-tools` (`vulkaninfo`), `mesa-utils`/`mesa-demos` (`glxinfo`), `libnotify` (`notify-send`) lub `kdialog` (KDE)
 
 ## Licencja
 

@@ -1,91 +1,136 @@
 #!/usr/bin/env bash
-# Instalator kscheck v2.0.0 (CLI + TUI + Qt6/QML GUI dla KDE Plasma / Wayland / CachyOS)
+# Instalator kscheck v3.0.0 (Go Engine + Qt6/QML GUI dla KDE Plasma / Wayland / CachyOS)
 set -euo pipefail
 
-RAW_BASE="https://raw.githubusercontent.com/RedPands2221/kscheck/main"
+REPO="RedPands2221/kscheck"
+REL_BASE="https://github.com/${REPO}/releases/latest/download"
 BIN_DIR="${HOME}/.local/bin"
 DATA_ROOT="${XDG_DATA_HOME:-${HOME}/.local/share}"
 APP_DIR="${DATA_ROOT}/kscheck"
 ICON_DIR="${DATA_ROOT}/icons/hicolor/scalable/apps"
 DESKTOP_DIR="${DATA_ROOT}/applications"
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "Blad: wymagany jest python3." >&2
-  exit 1
-fi
-
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   echo "Blad: NIE uruchamiaj instalatora jako root (sudo)." >&2
   exit 1
 fi
 
-mkdir -p "$BIN_DIR" "$APP_DIR/ui" "$APP_DIR/assets" "$ICON_DIR" "$DESKTOP_DIR"
+ARCH_RAW="$(uname -m)"
+case "$ARCH_RAW" in
+  x86_64|amd64) GO_ARCH="amd64" ;;
+  aarch64|arm64) GO_ARCH="arm64" ;;
+  *)
+    echo "Blad: nieobslugiwana architektura CPU: ${ARCH_RAW}" >&2
+    exit 1
+    ;;
+esac
+
+ASSET_BIN="kscheck-linux-${GO_ARCH}"
+ASSET_UI="kscheck-ui.tar.gz"
+
+mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR" "$DESKTOP_DIR"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 SCRIPT_DIR=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 
-fetch_file() {
-  local rel="$1"
-  local dst="$2"
-  if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/${rel}" ]]; then
-    cp "${SCRIPT_DIR}/${rel}" "$dst"
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fsSL "${RAW_BASE}/${rel}" -o "$dst"
+download() {
+  local url="$1" dst="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$url" -o "$dst"
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO "$dst" "${RAW_BASE}/${rel}"
+    wget -qO "$dst" "$url"
   else
-    echo "Blad: zainstaluj curl lub wget, aby pobrac ${rel}." >&2
+    echo "Blad: zainstaluj curl lub wget." >&2
     exit 1
   fi
 }
 
-fetch_file "kscheck" "${APP_DIR}/kscheck"
-fetch_file "kscheck-gui" "${APP_DIR}/kscheck-gui"
-fetch_file "ui/main.qml" "${APP_DIR}/ui/main.qml"
-fetch_file "assets/kscheck.svg" "${APP_DIR}/assets/kscheck.svg"
+verify_sha256() {
+  local file="$1" expected_name="$2" sums_file="$3"
+  local expected actual
+  expected="$(awk -v f="$expected_name" '$2==f || $2=="*"f {print tolower($1); exit}' "$sums_file")"
+  if [[ -z "$expected" ]]; then
+    echo "Blad: brak sumy SHA-256 dla ${expected_name} w SHA256SUMS." >&2
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$file" | awk '{print tolower($1)}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$file" | awk '{print tolower($1)}')"
+  else
+    echo "[UWAGA] Brak sha256sum — pominieto weryfikacje sumy kontrolnej."
+    return 0
+  fi
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Blad: niezgodna suma SHA-256 dla ${expected_name}!" >&2
+    exit 1
+  fi
+  echo "[OK] SHA-256 zweryfikowane: ${expected_name}"
+}
 
-chmod +x "${APP_DIR}/kscheck" "${APP_DIR}/kscheck-gui"
-cp "${APP_DIR}/assets/kscheck.svg" "${ICON_DIR}/kscheck.svg"
+if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/dist/${ASSET_BIN}" && -f "${SCRIPT_DIR}/kscheck-gui" ]]; then
+  cp "${SCRIPT_DIR}/dist/${ASSET_BIN}" "${BIN_DIR}/kscheck"
+  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets"
+  cp "${SCRIPT_DIR}/kscheck-gui" "${APP_DIR}/kscheck-gui"
+  cp "${SCRIPT_DIR}/ui/main.qml" "${APP_DIR}/ui/main.qml"
+  cp "${SCRIPT_DIR}/assets/kscheck.svg" "${APP_DIR}/assets/kscheck.svg"
+elif [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/go.mod" ]] && command -v go >/dev/null 2>&1; then
+  echo "[INFO] Kompiluje kscheck (Go) lokalnie..."
+  (cd "$SCRIPT_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${BIN_DIR}/kscheck" ./cmd/kscheck)
+  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets"
+  cp "${SCRIPT_DIR}/kscheck-gui" "${APP_DIR}/kscheck-gui"
+  cp "${SCRIPT_DIR}/ui/main.qml" "${APP_DIR}/ui/main.qml"
+  cp "${SCRIPT_DIR}/assets/kscheck.svg" "${APP_DIR}/assets/kscheck.svg"
+else
+  echo "[INFO] Pobieram najnowsze wydanie kscheck z GitHub Releases (${GO_ARCH})..."
+  download "${REL_BASE}/SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
+  download "${REL_BASE}/${ASSET_BIN}" "${TMP_DIR}/${ASSET_BIN}"
+  download "${REL_BASE}/${ASSET_UI}" "${TMP_DIR}/${ASSET_UI}"
+  verify_sha256 "${TMP_DIR}/${ASSET_BIN}" "$ASSET_BIN" "${TMP_DIR}/SHA256SUMS"
+  verify_sha256 "${TMP_DIR}/${ASSET_UI}" "$ASSET_UI" "${TMP_DIR}/SHA256SUMS"
+  cp "${TMP_DIR}/${ASSET_BIN}" "${BIN_DIR}/kscheck"
+  tar -xzf "${TMP_DIR}/${ASSET_UI}" -C "$APP_DIR"
+fi
 
-ln -sf "${APP_DIR}/kscheck" "${BIN_DIR}/kscheck"
+chmod +x "${BIN_DIR}/kscheck" "${APP_DIR}/kscheck-gui"
 ln -sf "${APP_DIR}/kscheck-gui" "${BIN_DIR}/kscheck-gui"
+cp "${APP_DIR}/assets/kscheck.svg" "${ICON_DIR}/kscheck.svg"
 
 cat > "${DESKTOP_DIR}/kscheck.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=kscheck
 GenericName=Steam & Proton Repair
-Comment=Diagnostyka, testy GPU, auto-konfiguracja i bezpieczna naprawa Steam / Proton
+Comment=Szybka diagnostyka (Go), testy GPU/Linux Core, auto-aktualizacja i bezpieczna naprawa Steam / Proton
 Exec=${BIN_DIR}/kscheck-gui
 Icon=${ICON_DIR}/kscheck.svg
 Terminal=false
 Categories=System;Utility;Game;
-Keywords=steam;proton;repair;vulkan;cachyos;kde;wayland;
+Keywords=steam;proton;repair;vulkan;cachyos;kde;wayland;go;
 EOF
 
-echo "[OK] Zainstalowano kscheck v2.0.0 w ${APP_DIR}"
-echo "[OK] Komendy: ${BIN_DIR}/kscheck (TUI/CLI) oraz ${BIN_DIR}/kscheck-gui (Qt6/QML)"
+echo "[OK] Zainstalowano: ${BIN_DIR}/kscheck (Go) oraz ${BIN_DIR}/kscheck-gui (Qt6/QML)"
 echo "[OK] Skrot w menu aplikacji KDE: ${DESKTOP_DIR}/kscheck.desktop"
 
-if ! python3 -c "import PySide6.QtQml" >/dev/null 2>&1; then
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import PySide6.QtQml" >/dev/null 2>&1; then
   echo
-  echo "[INFO] Aby uruchomic okienkowe GUI QML (kscheck-gui), zainstaluj PySide6:"
+  echo "[INFO] Aby uruchomic okienkowe GUI (kscheck-gui), zainstaluj PySide6:"
   if command -v pacman >/dev/null 2>&1; then
     echo "  sudo pacman -S pyside6"
   elif command -v dnf >/dev/null 2>&1; then
     echo "  sudo dnf install python3-pyside6"
   elif command -v apt-get >/dev/null 2>&1; then
     echo "  sudo apt install python3-pyside6.qtqml python3-pyside6.qtquick"
-  else
-    echo "  zainstaluj pakiet python3-pyside6 / pyside6 w swoim systemie"
   fi
 fi
 
 case ":${PATH}:" in
   *":${BIN_DIR}:"*)
-    echo "[OK] Mozesz uruchomic: kscheck-gui  lub  kscheck"
+    echo "[OK] Uruchom: kscheck-gui  lub  kscheck"
     ;;
   *)
     if [[ "${SHELL:-}" == *fish* ]] || command -v fish >/dev/null 2>&1; then

@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 """
-kscheck-gui — Nowoczesna aplikacja okienkowa Qt6 / QML (KDE Plasma / Wayland / CachyOS)
-oparta o wspolny silnik diagnostyczny i naprawczy `kscheck`.
+kscheck-gui v3.0.0 — Nowoczesna aplikacja okienkowa Qt6 / QML (KDE Plasma / Wayland / CachyOS)
+napedzana ultraszybkim silnikiem Go (`kscheck`).
 
-Uruchamia sie zawsze jako zwykly uzytkownik (nigdy jako root!).
-Do napraw systemowych (sysctl / limits.d / chown / grupy GPU / pakiety)
-prosi o haslo wylacznie na czas pojedynczej zatwierdzonej akcji przez `pkexec` (Polkit).
+Aplikacja nigdy nie dziala jako root. Naprawy Linux Core podnosza uprawnienia
+wylacznie na czas pojedynczej zatwierdzonej akcji przez natywne okno Polkit (`pkexec`).
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib.machinery
-import importlib.util
 import json
 import os
 import shutil
@@ -20,26 +17,30 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional, Tuple
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
 
-def _find_core_path() -> Path:
+def _find_go_bin() -> str:
     here = Path(__file__).resolve().parent
     home = Path(os.environ.get("HOME", str(Path.home())))
     candidates = [
         here / "kscheck",
+        here / "dist" / "kscheck-linux-amd64",
         here.parent / "share" / "kscheck" / "kscheck",
-        home / ".local" / "share" / "kscheck" / "kscheck",
         home / ".local" / "bin" / "kscheck",
+        home / ".local" / "share" / "kscheck" / "kscheck",
     ]
     for p in candidates:
-        if p.is_file():
-            return p
-    raise FileNotFoundError("Nie znaleziono pliku silnika 'kscheck'. Uruchom instalator install.sh.")
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    found = shutil.which("kscheck")
+    if found:
+        return found
+    raise FileNotFoundError("Nie znaleziono binarki Go 'kscheck'. Uruchom instalator install.sh.")
 
 
 def _find_qml_path() -> Path:
@@ -71,59 +72,95 @@ def _find_icon_path() -> Optional[Path]:
     return None
 
 
-def _load_core_module():
-    core_path = _find_core_path()
-    loader = importlib.machinery.SourceFileLoader("kscheck_core", str(core_path))
-    spec = importlib.util.spec_from_loader("kscheck_core", loader)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Nie udalo sie zaladowac modulu: {core_path}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["kscheck_core"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-core = _load_core_module()
-
-
-class KscheckBackend(QObject):
+class GoBridge(QObject):
     stateChanged = Signal()
     busyChanged = Signal()
     progressChanged = Signal()
-    logAdded = Signal(str, str)
     testsUpdated = Signal()
     exeResultChanged = Signal()
-    toastRequested = Signal(str, str)
+    updateInfoChanged = Signal()
+    kernelLogsReady = Signal(str)
     logContentReady = Signal(str, str)
+    logAdded = Signal(str, str)
+    toastRequested = Signal(str, str)
 
-    def __init__(self, dry_run: bool = False) -> None:
+    def __init__(self, go_bin: str, dry_run: bool = False) -> None:
         super().__init__()
-        self._cfg: Dict[str, Any] = core.load_config()
-        self._dry_run: bool = dry_run
-        self._busy: bool = False
-        self._progress_value: float = 0.0
-        self._progress_text: str = "Gotowe"
-        self._report: Optional[Any] = None
-        self._report_json: str = "{}"
-        self._priv_fixes: List[Dict[str, Any]] = []
-        self._priv_fixes_json: str = "[]"
-        self._tests_json: str = "[]"
-        self._exe_result_json: str = "{}"
-        self._logs_list_json: str = "[]"
-        self._activity_lines: List[Dict[str, str]] = []
-        self._desktop_installed: bool = core.desktop_entry_path().exists()
-        self._timer_installed: bool = (core.home_dir() / ".config" / "systemd" / "user" / f"{core.APP_NAME}.timer").exists()
-        self._bin_installed: bool = core.local_bin_path().exists()
+        self._bin = go_bin
+        self._dry_run = dry_run
+        self._busy = False
+        self._progress_value = 0.0
+        self._progress_text = "Gotowe"
+        self._version = "3.0.0"
+        self._report_json = "{}"
+        self._tests_json = "[]"
+        self._exe_result_json = "{}"
+        self._update_json = "{}"
+        self._config_json = "{}"
+        self._config_path = ""
+        self._encyclopedia_json = "[]"
+        self._logs_list_json = "[]"
+        self._desktop_installed = False
+        self._timer_installed = False
+        self._load_static()
+
+    def _call_go(self, args: List[str], timeout: float = 180.0) -> Tuple[int, str, str]:
+        cmd = [self._bin, *args]
+        if self._dry_run and "--dry-run" not in cmd:
+            if any(f in args for f in ("--fix", "--run-priv-fix", "--clean-cache", "--reset-prefix",
+                                        "--clean-logs", "--archive-orphans", "--validate", "--update",
+                                        "--init-config", "--set-config", "--install-desktop",
+                                        "--uninstall-desktop", "--install-timer", "--uninstall-timer")):
+                cmd.append("--dry-run")
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            return proc.returncode, proc.stdout, proc.stderr
+        except Exception as exc:
+            return -1, "", str(exc)
+
+    def _load_static(self) -> None:
+        rc, out, _ = self._call_go(["--version"], timeout=4.0)
+        if rc == 0 and out.strip():
+            self._version = out.strip().split()[-1]
+        rc, out, _ = self._call_go(["--config"], timeout=4.0)
+        if rc == 0 and out.strip():
+            self._config_json = out.strip()
+        rc, out, _ = self._call_go(["--config-path"], timeout=4.0)
+        if rc == 0 and out.strip():
+            self._config_path = out.strip()
+        rc, out, _ = self._call_go(["--encyclopedia", "--json"], timeout=4.0)
+        if rc == 0 and out.strip():
+            self._encyclopedia_json = out.strip()
+        self._refresh_flags()
+
+    def _refresh_flags(self) -> None:
+        home = Path(os.environ.get("HOME", str(Path.home())))
+        data_root = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+        self._desktop_installed = (data_root / "applications" / "kscheck.desktop").exists()
+        self._timer_installed = (home / ".config" / "systemd" / "user" / "kscheck.timer").exists()
+
+    def _refresh_logs_list(self, report_obj: dict) -> None:
+        home = Path(os.environ.get("HOME", str(Path.home())))
+        st_root = Path(os.environ.get("XDG_STATE_HOME") or (home / ".local" / "state"))
+        entries = []
+        lr = st_root / "kscheck" / "last_report.txt"
+        if lr.is_file():
+            entries.append({"label": "last_report.txt (ostatni audyt)", "path": str(lr), "size": lr.stat().st_size})
+        for lg in (report_obj.get("env", {}) or {}).get("proton_logs") or []:
+            entries.append({"label": f"{lg.get('name', '?')} ({lg.get('mtime', '')})", "path": lg.get("path", ""), "size": lg.get("size", 0)})
+        self._logs_list_json = json.dumps(entries, ensure_ascii=False)
 
     # -- Properties --
-
     @Property(str, notify=stateChanged)
     def version(self) -> str:
-        return core.VERSION
-
-    @Property(str, notify=stateChanged)
-    def repoUrl(self) -> str:
-        return core.REPO_URL
+        return self._version
 
     @Property(bool, notify=busyChanged)
     def busy(self) -> bool:
@@ -145,10 +182,6 @@ class KscheckBackend(QObject):
     def reportJson(self) -> str:
         return self._report_json
 
-    @Property(str, notify=stateChanged)
-    def privFixesJson(self) -> str:
-        return self._priv_fixes_json
-
     @Property(str, notify=testsUpdated)
     def testsJson(self) -> str:
         return self._tests_json
@@ -157,14 +190,21 @@ class KscheckBackend(QObject):
     def exeResultJson(self) -> str:
         return self._exe_result_json
 
+    @Property(str, notify=updateInfoChanged)
+    def updateJson(self) -> str:
+        return self._update_json
+
     @Property(str, notify=stateChanged)
     def configJson(self) -> str:
-        return json.dumps(self._cfg, ensure_ascii=False)
+        return self._config_json
+
+    @Property(str, notify=stateChanged)
+    def configPath(self) -> str:
+        return self._config_path
 
     @Property(str, notify=stateChanged)
     def encyclopediaJson(self) -> str:
-        items = [{"title": t, "summary": s, "body": b} for t, s, b in core.ENCYCLOPEDIA]
-        return json.dumps(items, ensure_ascii=False)
+        return self._encyclopedia_json
 
     @Property(str, notify=stateChanged)
     def logsListJson(self) -> str:
@@ -178,63 +218,15 @@ class KscheckBackend(QObject):
     def timerInstalled(self) -> bool:
         return self._timer_installed
 
-    @Property(bool, notify=stateChanged)
-    def binInstalled(self) -> bool:
-        return self._bin_installed
-
     @Property(str, notify=stateChanged)
-    def hasPkexec(self) -> str:
-        return "pkexec" if shutil.which("pkexec") else ("sudo" if shutil.which("sudo") else "")
+    def engineName(self) -> str:
+        return f"Go Engine ({Path(self._bin).name})"
 
-    @Property(str, notify=stateChanged)
-    def configPath(self) -> str:
-        return str(core.config_path())
-
-    @Property(str, notify=stateChanged)
-    def reportPath(self) -> str:
-        return str(core.state_dir() / "last_report.txt")
-
-    # -- Helpers --
-
-    def _emit_log(self, sev: str, msg: str) -> None:
-        self._activity_lines.append({"sev": sev, "msg": msg})
-        if len(self._activity_lines) > 400:
-            self._activity_lines = self._activity_lines[-400:]
-        self.logAdded.emit(sev, msg)
-
+    # -- Async helpers --
     def _set_progress(self, val: float, text: str) -> None:
         self._progress_value = max(0.0, min(1.0, val))
         self._progress_text = text
         self.progressChanged.emit()
-
-    def _refresh_integration_flags(self) -> None:
-        self._desktop_installed = core.desktop_entry_path().exists()
-        self._timer_installed = (core.home_dir() / ".config" / "systemd" / "user" / f"{core.APP_NAME}.timer").exists()
-        self._bin_installed = core.local_bin_path().exists()
-
-    def _update_report_snapshot(self, report: Any) -> None:
-        from dataclasses import asdict
-        self._report = report
-        data = asdict(report)
-        self._report_json = json.dumps(data, ensure_ascii=False)
-        self._priv_fixes = core.list_privileged_fixes(report)
-        self._priv_fixes_json = json.dumps(self._priv_fixes, ensure_ascii=False)
-
-        entries: List[Dict[str, str]] = []
-        lr = core.state_dir() / "last_report.txt"
-        if lr.is_file():
-            entries.append({"label": "last_report.txt (ostatni audyt)", "path": str(lr), "size": core.format_bytes(lr.stat().st_size)})
-        for lg in report.env.proton_logs:
-            entries.append({
-                "label": f"{lg['name']} ({lg['mtime']})",
-                "path": lg["path"],
-                "size": core.format_bytes(lg["size"]),
-            })
-        self._logs_list_json = json.dumps(entries, ensure_ascii=False)
-        self._cfg["last_scan_at"] = report.timestamp
-        self._cfg["last_health_score"] = report.health_score
-        self._refresh_integration_flags()
-        self.stateChanged.emit()
 
     def _run_bg(self, fn) -> None:
         if self._busy:
@@ -247,7 +239,7 @@ class KscheckBackend(QObject):
             try:
                 fn()
             except Exception as exc:
-                self._emit_log("BLAD", f"Nieoczekiwany blad: {exc}")
+                self.logAdded.emit("BLAD", str(exc))
                 self.toastRequested.emit("BLAD", str(exc))
             finally:
                 self._busy = False
@@ -255,129 +247,172 @@ class KscheckBackend(QObject):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # -- Slots wywolywane z QML --
+    def _scan_sync(self) -> Optional[dict]:
+        rc, out, err = self._call_go(["--json"], timeout=30.0)
+        if not out.strip():
+            self.logAdded.emit("BLAD", f"Blad silnika Go: {err.strip() or rc}")
+            return None
+        try:
+            obj = json.loads(out)
+        except Exception as exc:
+            self.logAdded.emit("BLAD", f"Nieprawidlowy JSON z silnika Go: {exc}")
+            return None
+        self._report_json = out
+        self._refresh_logs_list(obj)
+        self._refresh_flags()
+        self.stateChanged.emit()
+        return obj
 
+    # -- Slots --
     @Slot(bool)
     def setDryRun(self, enabled: bool) -> None:
         self._dry_run = bool(enabled)
-        self._emit_log("INFO", f"Tryb symulacji DRY-RUN: {'WLACZONY' if self._dry_run else 'WYLACZONY'}")
+        self.logAdded.emit("INFO", f"Tryb DRY-RUN: {'WLACZONY' if self._dry_run else 'WYLACZONY'}")
         self.stateChanged.emit()
+
+    @Slot()
+    def startup(self) -> None:
+        def work() -> None:
+            self._set_progress(0.25, "Rownolegly skan Go (Steam / GPU / Linux Core)...")
+            obj = self._scan_sync()
+            if obj:
+                ms = obj.get("scan_duration_ms", 0)
+                sc = obj.get("health_score", 0)
+                self._set_progress(1.0, f"Skan zakonczony w {ms} ms · Health Score {sc}/100")
+                self.logAdded.emit("OK" if obj.get("cnt_fail", 0) == 0 else "UWAGA",
+                                   f"Skan Go: {sc}/100 w {ms} ms (OK {obj.get('cnt_ok', 0)} · UWAGA {obj.get('cnt_warn', 0)} · BLAD {obj.get('cnt_fail', 0)})")
+            try:
+                cfg = json.loads(self._config_json or "{}")
+            except Exception:
+                cfg = {}
+            if cfg.get("auto_check_updates", True):
+                rc, out, _ = self._call_go(["--check-update", "--json"], timeout=10.0)
+                if out.strip():
+                    self._update_json = out.strip()
+                    self.updateInfoChanged.emit()
+                    try:
+                        ui = json.loads(out)
+                        if ui.get("update_available"):
+                            self.toastRequested.emit("INFO", f"Dostepna aktualizacja kscheck v{ui.get('latest_version')}!")
+                    except Exception:
+                        pass
+
+        self._run_bg(work)
 
     @Slot()
     def scan(self) -> None:
         def work() -> None:
-            self._set_progress(0.15, "Skanowanie Steam, bibliotek i srodowiska...")
-            report = core.run_audit(self._cfg)
-            if not self._dry_run:
-                core.save_report_files(report)
-                core.save_config(self._cfg, dry_run=False)
-            self._update_report_snapshot(report)
-            self._set_progress(1.0, f"Audyt gotowy — wynik {report.health_score}/100")
-            self._emit_log("OK" if report.cnt_fail == 0 else "UWAGA",
-                           f"Audyt zakonczony: Score {report.health_score}/100 | OK {report.cnt_ok} | UWAGA {report.cnt_warn} | BLAD {report.cnt_fail}")
+            self._set_progress(0.2, "Skanowanie w Go...")
+            obj = self._scan_sync()
+            if obj:
+                ms = obj.get("scan_duration_ms", 0)
+                self._set_progress(1.0, f"Gotowe ({ms} ms) · Score {obj.get('health_score', 0)}/100")
+                self.logAdded.emit("OK", f"Odswiezono audyt w {ms} ms.")
 
         self._run_bg(work)
 
     @Slot()
     def runAllTests(self) -> None:
         def work() -> None:
-            if self._report is None:
-                self._set_progress(0.1, "Wykonywanie bazowego audytu...")
-                self._report = core.run_audit(self._cfg)
-                self._update_report_snapshot(self._report)
-            self._emit_log("INFO", "Uruchamiam pelny zestaw testow systemu, GPU i Steam...")
-
-            def on_step(step: int, total: int, label: str) -> None:
-                self._set_progress(step / max(1, total), label)
-
-            res = core.run_live_tests(self._report, progress_cb=on_step)
-            self._tests_json = json.dumps(res, ensure_ascii=False)
-            self.testsUpdated.emit()
-            ok_c = sum(1 for t in res if t["status"] == "OK")
-            fail_c = sum(1 for t in res if t["status"] == "BLAD")
-            self._set_progress(1.0, f"Testy zakonczone: {ok_c}/{len(res)} OK")
-            self._emit_log("OK" if fail_c == 0 else "BLAD",
-                           f"Testy aktywne: {ok_c} OK, {len(res) - ok_c - fail_c} UWAGA/INFO, {fail_c} BLAD")
-            self.toastRequested.emit("OK" if fail_c == 0 else "UWAGA",
-                                     f"Zakonczono {len(res)} testow ({ok_c} OK, {fail_c} bledow).")
+            self._set_progress(0.25, "Rownolegle testy Vulkan / OpenGL / GPU / Wayland / Linux Core...")
+            rc, out, err = self._call_go(["--tests", "--json"], timeout=30.0)
+            if out.strip():
+                self._tests_json = out.strip()
+                self.testsUpdated.emit()
+                try:
+                    arr = json.loads(out)
+                    ok_c = sum(1 for t in arr if t.get("status") == "OK")
+                    self._set_progress(1.0, f"Testy ukonczone: {ok_c}/{len(arr)} OK")
+                    self.logAdded.emit("OK" if ok_c == len(arr) else "UWAGA", f"Aktywne testy: {ok_c}/{len(arr)} OK")
+                    self.toastRequested.emit("OK" if ok_c == len(arr) else "UWAGA", f"Testy: {ok_c}/{len(arr)} OK")
+                    return
+                except Exception:
+                    pass
+            self._set_progress(1.0, "Blad wykonywania testow")
+            self.logAdded.emit("BLAD", err.strip() or f"kod {rc}")
 
         self._run_bg(work)
 
     @Slot(bool, bool, bool, bool, bool)
-    def runFixAll(self, do_dl: bool, do_compat: bool, do_validate: bool, do_cache: bool, do_logs: bool) -> None:
+    def runFixAll(self, do_dl: bool, do_compat: bool, do_val: bool, do_cache: bool, do_logs: bool) -> None:
         def work() -> None:
-            self._set_progress(0.1, "Przygotowanie planu naprawy...")
-            report = self._report if self._report is not None else core.run_audit(self._cfg)
-            self._emit_log("INFO", f"Start auto-naprawy ({'DRY-RUN' if self._dry_run else 'LIVE'})...")
-
-            log, stats = core.execute_fix_queue(
-                report,
-                do_empty_dl=do_dl, do_compat=do_compat, do_validate=do_validate, do_logs=do_logs,
-                dry_run=self._dry_run, delay_sec=1.5,
-            )
-            for sev, msg in log:
-                self._emit_log(sev, msg)
-
-            if do_cache:
-                self._set_progress(0.7, "Odswiezanie cache Steam...")
-                for ok, msg in core.execute_clean_cache(report, dry_run=self._dry_run):
-                    self._emit_log("OK" if ok else "UWAGA", msg)
-                    stats["fixed" if ok else "skipped"] += 1
-
-            self._set_progress(0.85, "Ponowny audyt po naprawie...")
-            new_rep = core.run_audit(self._cfg)
-            if not self._dry_run:
-                core.save_report_files(new_rep)
-            self._update_report_snapshot(new_rep)
-            self._set_progress(1.0, f"Zakonczono: naprawiono {stats['fixed']}, weryfikacje {stats['queued']}")
-            self.toastRequested.emit(
-                "OK" if stats["failed"] == 0 else "UWAGA",
-                f"Naprawiono: {stats['fixed']} | Weryfikacje: {stats['queued']} | Pominieto: {stats['skipped']}",
-            )
+            self._set_progress(0.2, f"Wykonywanie auto-naprawy ({'DRY-RUN' if self._dry_run else 'LIVE'})...")
+            args = [
+                "--fix", "--yes", "--json",
+                f"--do-dl={'true' if do_dl else 'false'}",
+                f"--do-compat={'true' if do_compat else 'false'}",
+                f"--do-validate={'true' if do_val else 'false'}",
+                f"--do-cache={'true' if do_cache else 'false'}",
+            ]
+            if do_logs:
+                args.append("--clean-logs")
+            rc, out, err = self._call_go(args, timeout=120.0)
+            if out.strip():
+                try:
+                    data = json.loads(out)
+                    for lg in data.get("logs") or []:
+                        self.logAdded.emit(lg.get("level", "INFO"), lg.get("message", ""))
+                    msg = f"Naprawiono: {data.get('fixed', 0)} · Weryfikacje: {data.get('queued', 0)} · Pominieto: {data.get('skipped', 0)}"
+                    self.toastRequested.emit("OK" if data.get("failed", 0) == 0 else "UWAGA", msg)
+                    self._set_progress(0.8, "Ponowny skan po naprawie...")
+                    self._scan_sync()
+                    self._set_progress(1.0, msg)
+                    return
+                except Exception:
+                    pass
+            self.logAdded.emit("BLAD", err.strip() or f"Blad auto-naprawy ({rc})")
+            self._set_progress(1.0, "Blad auto-naprawy")
 
         self._run_bg(work)
 
     @Slot(str)
     def runPrivilegedFixById(self, fix_id: str) -> None:
-        target = next((f for f in self._priv_fixes if f["id"] == fix_id), None)
-        if target is None:
-            self.toastRequested.emit("UWAGA", "Nie znaleziono wskazanej naprawy systemowej.")
-            return
-
         def work() -> None:
-            self._set_progress(0.3, f"Autoryzacja (pkexec): {target['title']}...")
-            self._emit_log("INFO", f"[PKEXEC] {target['preview']}")
-            ok, msg = core.run_privileged_fix(target, use_pkexec=True, dry_run=self._dry_run)
-            self._emit_log("OK" if ok else "BLAD", msg)
-            self.toastRequested.emit("OK" if ok else "BLAD", msg)
-            self._set_progress(0.8, "Odswiezanie stanu systemu...")
-            new_rep = core.run_audit(self._cfg)
-            self._update_report_snapshot(new_rep)
-            self._set_progress(1.0, "Gotowe" if ok else "Operacja nie zakonczyla sie powodzeniem")
+            self._set_progress(0.3, f"Autoryzacja Polkit (pkexec): {fix_id}...")
+            self.logAdded.emit("INFO", f"[Polkit/pkexec] Start: {fix_id}")
+            rc, out, err = self._call_go(["--run-priv-fix", fix_id, "--json"], timeout=190.0)
+            if out.strip():
+                try:
+                    ar = json.loads(out)
+                    self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                    self.toastRequested.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                except Exception:
+                    self.logAdded.emit("BLAD", out.strip())
+            else:
+                self.logAdded.emit("BLAD", err.strip() or f"Kod {rc}")
+            self._scan_sync()
+            self._set_progress(1.0, "Gotowe")
 
         self._run_bg(work)
 
     @Slot()
-    def runAllNeededPrivilegedFixes(self) -> None:
-        needed = [f for f in self._priv_fixes if f.get("needed")]
-        if not needed:
-            self.toastRequested.emit("OK", "Brak zalecanych napraw systemowych wymagajacych hasla.")
-            return
-
+    def runAllNeededPrivFixes(self) -> None:
         def work() -> None:
-            total = len(needed)
+            try:
+                rep = json.loads(self._report_json or "{}")
+            except Exception:
+                rep = {}
+            needed = [f for f in (rep.get("privileged_fixes") or []) if f.get("needed")]
+            if not needed:
+                self.toastRequested.emit("OK", "Brak zalecanych napraw systemowych.")
+                return
             ok_c = 0
-            for idx, item in enumerate(needed, 1):
-                self._set_progress(idx / (total + 1), f"Autoryzacja {idx}/{total}: {item['title']}...")
-                self._emit_log("INFO", f"[PKEXEC] {item['preview']}")
-                ok, msg = core.run_privileged_fix(item, use_pkexec=True, dry_run=self._dry_run)
-                self._emit_log("OK" if ok else "BLAD", msg)
-                if ok:
-                    ok_c += 1
-            new_rep = core.run_audit(self._cfg)
-            self._update_report_snapshot(new_rep)
-            self._set_progress(1.0, f"Naprawy systemowe: {ok_c}/{total} OK")
-            self.toastRequested.emit("OK" if ok_c == total else "UWAGA", f"Wykonano {ok_c}/{total} napraw systemowych.")
+            for idx, pf in enumerate(needed, 1):
+                self._set_progress(idx / (len(needed) + 1), f"Autoryzacja {idx}/{len(needed)}: {pf.get('title', '')}")
+                rc, out, err = self._call_go(["--run-priv-fix", pf["id"], "--json"], timeout=190.0)
+                if out.strip():
+                    try:
+                        ar = json.loads(out)
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                        if ar.get("ok"):
+                            ok_c += 1
+                    except Exception:
+                        self.logAdded.emit("BLAD", out.strip())
+                else:
+                    self.logAdded.emit("BLAD", err.strip() or f"Kod {rc}")
+            self._scan_sync()
+            self._set_progress(1.0, f"Naprawy systemowe: {ok_c}/{len(needed)} OK")
+            self.toastRequested.emit("OK" if ok_c == len(needed) else "UWAGA", f"Wykonano {ok_c}/{len(needed)} napraw systemowych.")
 
         self._run_bg(work)
 
@@ -385,10 +420,14 @@ class KscheckBackend(QObject):
     def validateGame(self, appid: str) -> None:
         if not appid.isdigit():
             return
-        mode = self._report.steam_mode if self._report else str(self._cfg.get("steam_mode", "auto"))
-        ok, msg = core.launch_steam_uri(f"steam://validate/{appid}", mode, dry_run=self._dry_run)
-        self._emit_log("OK" if ok else "BLAD", f"[{appid}] {msg}")
-        self.toastRequested.emit("OK" if ok else "BLAD", msg)
+        rc, out, _ = self._call_go(["--validate", appid, "--json"], timeout=8.0)
+        if out.strip():
+            try:
+                ar = json.loads(out)
+                self.logAdded.emit(ar.get("level", "INFO"), f"[{appid}] {ar.get('message', '')}")
+                self.toastRequested.emit(ar.get("level", "INFO"), ar.get("message", ""))
+            except Exception:
+                pass
 
     @Slot(str)
     def resetPrefix(self, appid: str) -> None:
@@ -396,89 +435,175 @@ class KscheckBackend(QObject):
             return
 
         def work() -> None:
-            report = self._report if self._report is not None else core.run_audit(self._cfg)
-            res = core.execute_reset_prefix(report, appid, dry_run=self._dry_run,
-                                            skip_appids=self._cfg.get("skip_appids", core.DEFAULT_SKIP_APPIDS))
-            for ok, msg in res:
-                self._emit_log("OK" if ok else "BLAD", msg)
-                self.toastRequested.emit("OK" if ok else "BLAD", msg)
-            new_rep = core.run_audit(self._cfg)
-            self._update_report_snapshot(new_rep)
+            self._set_progress(0.3, f"Archiwizacja compatdata/{appid}...")
+            rc, out, err = self._call_go(["--reset-prefix", appid, "--yes", "--json"], timeout=30.0)
+            if out.strip():
+                try:
+                    for ar in json.loads(out):
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                        self.toastRequested.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                except Exception:
+                    pass
+            else:
+                self.logAdded.emit("BLAD", err.strip())
+            self._scan_sync()
+            self._set_progress(1.0, "Gotowe")
+
+        self._run_bg(work)
+
+    @Slot()
+    def archiveOrphans(self) -> None:
+        def work() -> None:
+            self._set_progress(0.3, "Archiwizacja osieroconych prefiksow compatdata...")
+            rc, out, err = self._call_go(["--archive-orphans", "--yes", "--json"], timeout=60.0)
+            if out.strip():
+                try:
+                    for ar in json.loads(out):
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                except Exception:
+                    pass
+            self._scan_sync()
+            self._set_progress(1.0, "Zakonczono archiwizacje osieroconych prefiksow")
+            self.toastRequested.emit("OK", "Zarchiwizowano osierocone prefiksy.")
 
         self._run_bg(work)
 
     @Slot(str)
-    def openFolder(self, path_str: str) -> None:
-        if not path_str or not Path(path_str).exists():
-            self.toastRequested.emit("UWAGA", "Katalog nie istnieje.")
-            return
-        if shutil.which("xdg-open"):
-            subprocess.Popen(["xdg-open", path_str], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self._emit_log("INFO", f"Otwarto katalog: {path_str}")
-
-    @Slot(str)
     def checkMissingExe(self, path_str: str) -> None:
         def work() -> None:
-            self._set_progress(0.3, "Analiza brakujacego pliku wykonywalnego...")
-            res = core.diagnose_missing_exe(path_str, self._report)
-            self._exe_result_json = json.dumps(res, ensure_ascii=False)
-            self.exeResultChanged.emit()
+            self._set_progress(0.3, "Analiza Missing game executable...")
+            _, out, _ = self._call_go(["--check-exe", path_str, "--json"], timeout=25.0)
+            if out.strip():
+                self._exe_result_json = out.strip()
+                self.exeResultChanged.emit()
             self._set_progress(1.0, "Diagnostyka zakonczona")
-            self._emit_log("INFO", f"Sprawdzono sciezke: {path_str}")
+
+        self._run_bg(work)
+
+    @Slot()
+    def checkUpdates(self) -> None:
+        def work() -> None:
+            self._set_progress(0.3, "Sprawdzanie GitHub Releases...")
+            _, out, err = self._call_go(["--check-update", "--json"], timeout=15.0)
+            if out.strip():
+                self._update_json = out.strip()
+                self.updateInfoChanged.emit()
+                try:
+                    ui = json.loads(out)
+                    if ui.get("error"):
+                        self.toastRequested.emit("UWAGA", ui["error"])
+                    elif ui.get("update_available"):
+                        self.toastRequested.emit("INFO", f"Nowa wersja: v{ui.get('latest_version')}!")
+                    else:
+                        self.toastRequested.emit("OK", f"Masz najnowsza wersje v{ui.get('current_version')}.")
+                except Exception:
+                    pass
+            else:
+                self.toastRequested.emit("UWAGA", err.strip() or "Brak odpowiedzi GitHub.")
+            self._set_progress(1.0, "Gotowe")
+
+        self._run_bg(work)
+
+    @Slot()
+    def applyUpdate(self) -> None:
+        def work() -> None:
+            self._set_progress(0.2, "Pobieranie i weryfikacja SHA-256 aktualizacji...")
+            _, out, err = self._call_go(["--update", "--json"], timeout=120.0)
+            if out.strip():
+                try:
+                    arr = json.loads(out)
+                    for ar in arr:
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                    all_ok = all(ar.get("ok") for ar in arr)
+                    self.toastRequested.emit("OK" if all_ok else "BLAD", arr[-1].get("message", "Gotowe") if arr else "Gotowe")
+                    self._set_progress(1.0, "Aktualizacja zakonczona — zrestartuj aplikacje" if all_ok else "Blad aktualizacji")
+                    return
+                except Exception:
+                    pass
+            self.toastRequested.emit("BLAD", err.strip() or "Blad aktualizacji")
+            self._set_progress(1.0, "Blad aktualizacji")
+
+        self._run_bg(work)
+
+    @Slot()
+    def loadKernelLogs(self) -> None:
+        def work() -> None:
+            self._set_progress(0.3, "Odczyt bledow jadra/GPU (journalctl)...")
+            _, out, err = self._call_go(["--kernel-logs", "--json"], timeout=10.0)
+            if out.strip():
+                try:
+                    ar = json.loads(out)
+                    self.kernelLogsReady.emit(ar.get("message", ""))
+                except Exception:
+                    self.kernelLogsReady.emit(out)
+            else:
+                self.kernelLogsReady.emit(err.strip() or "Brak danych.")
+            self._set_progress(1.0, "Gotowe")
 
         self._run_bg(work)
 
     @Slot()
     def runAutoConfig(self) -> None:
         def work() -> None:
-            self._set_progress(0.25, "Auto-wykrywanie Steam, Proton i srodowiska...")
-            new_cfg, rep, msg = core.auto_configure(self._cfg, dry_run=self._dry_run)
-            self._cfg = new_cfg
-            self._update_report_snapshot(rep)
-            self._set_progress(1.0, "Auto-konfiguracja zapisana")
-            self._emit_log("OK", msg)
-            self.toastRequested.emit("OK", msg)
+            self._set_progress(0.25, "Auto-konfiguracja kscheck...")
+            _, out, _ = self._call_go(["--init-config", "--json"], timeout=25.0)
+            if out.strip():
+                try:
+                    data = json.loads(out)
+                    if "config" in data:
+                        self._config_json = json.dumps(data["config"], ensure_ascii=False)
+                    if "report" in data:
+                        self._report_json = json.dumps(data["report"], ensure_ascii=False)
+                        self._refresh_logs_list(data["report"])
+                    self.stateChanged.emit()
+                    self.toastRequested.emit("OK", data.get("message", "Zapisano konfiguracje."))
+                    self.logAdded.emit("OK", data.get("message", "Zapisano konfiguracje."))
+                except Exception:
+                    pass
+            self._set_progress(1.0, "Gotowe")
 
         self._run_bg(work)
 
     @Slot(str, str)
-    def updateConfigValue(self, key: str, value_str: str) -> None:
-        if key in ("notify_on_issues", "show_benign_steam_appid"):
-            self._cfg[key] = value_str.lower() in ("true", "1", "yes", "tak")
-        elif key in ("low_space_warn_gb", "low_space_fail_gb", "auto_check_hours"):
-            if value_str.isdigit() and int(value_str) >= 1:
-                self._cfg[key] = int(value_str)
-        elif key == "theme":
-            self._cfg["theme"] = value_str
-        else:
-            return
-        ok, msg = core.save_config(self._cfg, dry_run=self._dry_run)
-        self._emit_log("OK" if ok else "BLAD", msg)
-        self.stateChanged.emit()
+    def setConfigValue(self, key: str, val: str) -> None:
+        rc, _, _ = self._call_go(["--set-config", f"{key}={val}"], timeout=6.0)
+        if rc == 0:
+            _, cfg_out, _ = self._call_go(["--config"], timeout=4.0)
+            if cfg_out.strip():
+                self._config_json = cfg_out.strip()
+            self.stateChanged.emit()
+            if key == "show_benign_steam_appid":
+                self.scan()
 
     @Slot()
     def toggleDesktopEntry(self) -> None:
-        if self._desktop_installed:
-            ok, msg = core.uninstall_desktop_entry(dry_run=self._dry_run)
-        else:
-            ok, msg = core.install_desktop_entry(dry_run=self._dry_run)
-        self._refresh_integration_flags()
-        self._emit_log("OK" if ok else "BLAD", msg)
-        self.toastRequested.emit("OK" if ok else "BLAD", msg)
+        flag = "--uninstall-desktop" if self._desktop_installed else "--install-desktop"
+        _, out, _ = self._call_go([flag, "--json"], timeout=8.0)
+        if out.strip():
+            try:
+                ar = json.loads(out)
+                self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                self.toastRequested.emit(ar.get("level", "INFO"), ar.get("message", ""))
+            except Exception:
+                pass
+        self._refresh_flags()
         self.stateChanged.emit()
 
     @Slot()
     def toggleTimer(self) -> None:
         def work() -> None:
-            if self._timer_installed:
-                res = core.uninstall_systemd_timer(dry_run=self._dry_run)
-            else:
-                res = core.install_systemd_timer(int(self._cfg.get("auto_check_hours", 6)), dry_run=self._dry_run, enable=True)
-            for ok, msg in res:
-                self._emit_log("OK" if ok else "UWAGA", msg)
-            self._refresh_integration_flags()
+            args = ["--uninstall-timer", "--json"] if self._timer_installed else ["--install-timer", "--enable-timer", "--json"]
+            _, out, _ = self._call_go(args, timeout=15.0)
+            if out.strip():
+                try:
+                    arr = json.loads(out)
+                    for ar in arr:
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                    self.toastRequested.emit("OK" if all(a.get("ok") for a in arr) else "UWAGA", arr[-1].get("message", "Gotowe") if arr else "Gotowe")
+                except Exception:
+                    pass
+            self._refresh_flags()
             self.stateChanged.emit()
-            self.toastRequested.emit("OK" if all(o for o, _ in res) else "UWAGA", res[-1][1] if res else "Gotowe")
 
         self._run_bg(work)
 
@@ -499,45 +624,49 @@ class KscheckBackend(QObject):
     @Slot()
     def archiveLogs(self) -> None:
         def work() -> None:
-            report = self._report if self._report is not None else core.run_audit(self._cfg)
-            res = core.archive_proton_logs(report.env.proton_logs, core.now_stamp(), dry_run=self._dry_run)
-            for ok, msg in res:
-                self._emit_log("OK" if ok else "BLAD", msg)
-            new_rep = core.run_audit(self._cfg)
-            self._update_report_snapshot(new_rep)
-            self.toastRequested.emit("OK", "Zakonczono archiwizacje logow.")
+            _, out, _ = self._call_go(["--clean-logs", "--yes", "--json"], timeout=30.0)
+            if out.strip():
+                try:
+                    for ar in json.loads(out):
+                        self.logAdded.emit(ar.get("level", "INFO"), ar.get("message", ""))
+                except Exception:
+                    pass
+            self._scan_sync()
+            self.toastRequested.emit("OK", "Zarchiwizowano logi Proton.")
 
         self._run_bg(work)
 
     @Slot()
     def exportReport(self) -> None:
-        if self._report is None:
-            return
-        out = core.home_dir() / f"kscheck_raport_{core.now_stamp()}.txt"
-        tp, _ = core.save_report_files(self._report, str(out), dry_run=self._dry_run)
-        if tp:
-            self._emit_log("OK", f"Wyeksportowano raport: {tp}")
-            self.toastRequested.emit("OK", f"Zapisano: {tp}")
+        _, out, _ = self._call_go(["--export-report", "--json"], timeout=15.0)
+        if out.strip():
+            try:
+                ar = json.loads(out)
+                self.toastRequested.emit(ar.get("level", "INFO"), f"Zapisano: {ar.get('message', '')}")
+                self.logAdded.emit("OK", f"Eksport: {ar.get('message', '')}")
+            except Exception:
+                pass
 
-    @Slot()
-    def clearActivityLog(self) -> None:
-        self._activity_lines.clear()
+    @Slot(str)
+    def openFolder(self, path_str: str) -> None:
+        if path_str and Path(path_str).exists() and shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", path_str], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def main() -> int:
     if os.geteuid() == 0:
         print("Blad: NIE uruchamiaj kscheck-gui jako root (sudo)!", file=sys.stderr)
-        print("Uruchom jako zwykly uzytkownik — aplikacja sama poprosi o haslo przez Polkit (pkexec) tylko gdy bedzie to potrzebne.", file=sys.stderr)
+        print("Aplikacja sama prosi o haslo przez Polkit (pkexec) tylko gdy jest to potrzebne.", file=sys.stderr)
         return 1
 
-    ap = argparse.ArgumentParser(prog="kscheck-gui", description="Graficzny panel Qt6/QML dla kscheck")
-    ap.add_argument("--dry-run", action="store_true", help="Uruchamia aplikacje w trybie symulacji (bez zmian)")
-    ap.add_argument("--quit-after-ms", type=int, default=0, help="Zamyka okno po N ms (testy automatyczne)")
+    ap = argparse.ArgumentParser(prog="kscheck-gui", description="Nowoczesny panel Qt6/QML v3 dla kscheck (Go)")
+    ap.add_argument("--dry-run", action="store_true", help="Tryb symulacji — bez zadnych zmian")
+    ap.add_argument("--quit-after-ms", type=int, default=0, help="Zamknij okno po N ms (test)")
     args = ap.parse_args()
 
     app = QGuiApplication(sys.argv)
     app.setApplicationName("kscheck")
-    app.setApplicationDisplayName("kscheck — Steam & Proton Repair")
+    app.setApplicationDisplayName("kscheck v3 — Steam, Proton & Linux Core")
     app.setOrganizationName("kscheck")
     app.setDesktopFileName("kscheck")
 
@@ -545,18 +674,14 @@ def main() -> int:
     if icon_p is not None:
         app.setWindowIcon(QIcon(str(icon_p)))
 
-    backend = KscheckBackend(dry_run=args.dry_run)
+    bridge = GoBridge(_find_go_bin(), dry_run=args.dry_run)
     engine = QQmlApplicationEngine()
-    engine.rootContext().setContextProperty("backend", backend)
-
-    qml_path = _find_qml_path()
-    engine.load(QUrl.fromLocalFile(str(qml_path)))
+    engine.rootContext().setContextProperty("backend", bridge)
+    engine.load(QUrl.fromLocalFile(str(_find_qml_path())))
     if not engine.rootObjects():
-        print(f"Blad: nie udalo sie zaladowac QML: {qml_path}", file=sys.stderr)
         return 1
 
     if args.quit_after_ms > 0:
-        from PySide6.QtCore import QTimer
         QTimer.singleShot(args.quit_after_ms, app.quit)
 
     return app.exec()

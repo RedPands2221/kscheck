@@ -3,6 +3,8 @@ __pycache__/
 *.pyo
 .DS_Store
 *.bak_*
+*.prev
+dist/
 last_report.txt
 last_report.json
 config.json
