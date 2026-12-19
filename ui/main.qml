@@ -7,21 +7,21 @@ import QtQuick.Shapes
 ApplicationWindow {
     id: win
     visible: true
-    width: 1320
-    height: 840
-    minimumWidth: 1020
-    minimumHeight: 680
-    title: "kscheck v3 — Steam, Proton & Linux Core"
+    width: 1340
+    height: 860
+    minimumWidth: 1040
+    minimumHeight: 700
+    title: "kscheck — Steam, Proton & Linux Core"
     color: theme.bg
 
     // ---- Reactive State ----
     property int currentPage: 0
-    property string activeTheme: "midnight"
+    property string activeTheme: "aurora"
     property var reportData: ({ games: [], libraries: [], issues: [], privileged_fixes: [], fixes: { empty_download_dirs: [], incomplete_compatdirs: [], orphan_compatdirs: [], validate_ids: [], manual_commands: [], broken_symlinks: [] }, env: { core: { gpus: [] }, proton_logs: [], vulkan_icds: [], dri_nodes: [], custom_proton_tools: [] }, cnt_ok: 0, cnt_warn: 0, cnt_fail: 0, health_score: 0, scan_duration_ms: 0 })
     property var testResults: []
     property var exeResult: ({})
     property var updateInfo: ({})
-    property var configData: ({ theme: "midnight", notify_on_issues: true, auto_check_updates: true, show_benign_steam_appid: false, low_space_warn_gb: 10, auto_check_hours: 6 })
+    property var configData: ({ theme: "aurora", notify_on_issues: true, auto_check_updates: true, show_benign_steam_appid: false, low_space_warn_gb: 10, auto_check_hours: 6 })
     property var encyclopedia: []
     property var logsList: []
     property var activityLog: []
@@ -30,9 +30,9 @@ ApplicationWindow {
     property string gameFilter: "ALL"
     property string gameSort: "status"
     property int logSubTab: 0
-    property string viewerTitle: "Podglad logu"
+    property string viewerTitle: "Podgląd logu"
     property string viewerBody: "Wybierz plik raportu lub ~/steam-*.log z listy po lewej."
-    property string kernelLogText: "Kliknij 'Zaladuj logi jadra', aby odczytac bledy z journalctl -k -b."
+    property string kernelLogText: "Kliknij „Załaduj logi jądra”, aby odczytać błędy z journalctl -k -b."
 
     property bool fixDl: true
     property bool fixCompat: true
@@ -55,16 +55,30 @@ ApplicationWindow {
 
     // ---- 6 Curated Themes ----
     readonly property var palettes: ({
-        "midnight": { label: "Midnight", bg: "#090d14", sidebar: "#0f1520", card: "#141c29", cardAlt: "#1a2434", border: "#253348", borderHi: "#354965", text: "#edf2f9", muted: "#889ab3", accent: "#38bdf8", accent2: "#2dd4bf", accentFg: "#06131c", ok: "#34d399", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#38bdf8" },
-        "aurora":   { label: "CachyOS",  bg: "#081113", sidebar: "#0d1a1d", card: "#122327", cardAlt: "#182e33", border: "#224046", borderHi: "#2f5861", text: "#e6f6f4", muted: "#80aba6", accent: "#2dd4bf", accent2: "#38bdf8", accentFg: "#051916", ok: "#4ade80", warn: "#fbbf24", fail: "#fb7185", info: "#38bdf8", glow: "#2dd4bf" },
-        "breeze":   { label: "KDE Dark", bg: "#14161a", sidebar: "#1b1e24", card: "#21252c", cardAlt: "#282d36", border: "#353c48", borderHi: "#485161", text: "#eff0f1", muted: "#9aa2ae", accent: "#3daee9", accent2: "#1d99f3", accentFg: "#07161e", ok: "#2ecc71", warn: "#fdbc4b", fail: "#da4453", info: "#3daee9", glow: "#3daee9" },
-        "emerald":  { label: "Emerald",  bg: "#0a120f", sidebar: "#101b16", card: "#15241e", cardAlt: "#1c3028", border: "#274439", borderHi: "#355d4e", text: "#e6f5ed", muted: "#86ab98", accent: "#34d399", accent2: "#2dd4bf", accentFg: "#051810", ok: "#4ade80", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#34d399" },
-        "amber":    { label: "Amber",    bg: "#120f0a", sidebar: "#1a150f", card: "#231c14", cardAlt: "#2d2419", border: "#403324", borderHi: "#56442f", text: "#f7efe4", muted: "#b49e84", accent: "#f59e0b", accent2: "#fb923c", accentFg: "#1a1002", ok: "#34d399", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#f59e0b" },
-        "light":    { label: "Daylight", bg: "#f1f5f9", sidebar: "#e6ecf3", card: "#ffffff", cardAlt: "#f6f8fb", border: "#d0dae6", borderHi: "#b4c3d6", text: "#0f172a", muted: "#52637a", accent: "#0284c7", accent2: "#0d9488", accentFg: "#ffffff", ok: "#059669", warn: "#d97706", fail: "#e11d48", info: "#2563eb", glow: "#38bdf8" }
+        "aurora":   { label: "CachyOS",  bg: "#091012", sidebar: "#0d1619", card: "#111d21", cardAlt: "#17272c", border: "#223940", borderHi: "#32535d", text: "#ebf7f6", muted: "#88aca8", accent: "#2dd4bf", accent2: "#38bdf8", accentFg: "#041a17", ok: "#34d399", warn: "#fbbf24", fail: "#fb7185", info: "#38bdf8", glow: "#14b8a6", isLight: false },
+        "midnight": { label: "Midnight", bg: "#090d14", sidebar: "#0e1420", card: "#131b29", cardAlt: "#1a2538", border: "#243248", borderHi: "#354a69", text: "#eef3fa", muted: "#8b9db6", accent: "#38bdf8", accent2: "#6366f1", accentFg: "#05141e", ok: "#34d399", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#0ea5e9", isLight: false },
+        "breeze":   { label: "KDE Dark", bg: "#14161a", sidebar: "#1a1d22", card: "#20242b", cardAlt: "#282d36", border: "#353c48", borderHi: "#4b5566", text: "#eff0f1", muted: "#9aa2ae", accent: "#3daee9", accent2: "#1d99f3", accentFg: "#06151e", ok: "#2ecc71", warn: "#fdbc4b", fail: "#da4453", info: "#3daee9", glow: "#3daee9", isLight: false },
+        "emerald":  { label: "Emerald",  bg: "#09120e", sidebar: "#0e1914", card: "#13221c", cardAlt: "#1a2f27", border: "#254236", borderHi: "#355d4c", text: "#e8f6ef", muted: "#88ad9b", accent: "#34d399", accent2: "#2dd4bf", accentFg: "#041910", ok: "#4ade80", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#10b981", isLight: false },
+        "amber":    { label: "Amber",    bg: "#120f0b", sidebar: "#18140f", card: "#211b14", cardAlt: "#2b2319", border: "#3f3224", borderHi: "#594632", text: "#f7efe4", muted: "#b59f86", accent: "#f59e0b", accent2: "#fb923c", accentFg: "#1a1002", ok: "#34d399", warn: "#fbbf24", fail: "#fb7185", info: "#60a5fa", glow: "#f59e0b", isLight: false },
+        "light":    { label: "Daylight", bg: "#f1f5f9", sidebar: "#e8eef5", card: "#ffffff", cardAlt: "#f6f8fb", border: "#d2dce7", borderHi: "#b4c3d6", text: "#0f172a", muted: "#53647a", accent: "#0284c7", accent2: "#0d9488", accentFg: "#ffffff", ok: "#059669", warn: "#d97706", fail: "#e11d48", info: "#2563eb", glow: "#38bdf8", isLight: true }
     })
-    readonly property var theme: palettes[activeTheme] || palettes["midnight"]
+    readonly property var theme: palettes[activeTheme] || palettes["aurora"]
     readonly property var envInfo: (reportData && reportData.env) ? reportData.env : ({ core: { gpus: [] }, vulkan_icds: [], dri_nodes: [], custom_proton_tools: [], proton_logs: [] })
     readonly property var coreInfo: (envInfo && envInfo.core) ? envInfo.core : ({ gpus: [] })
+    readonly property var fixesInfo: (reportData && reportData.fixes) ? reportData.fixes : ({ empty_download_dirs: [], incomplete_compatdirs: [], orphan_compatdirs: [], validate_ids: [], manual_commands: [], broken_symlinks: [] })
+
+    function iconUrl(name) {
+        return backend.assetsBaseUrl + "/icons/" + name + ".svg"
+    }
+
+    function plainNotes(md) {
+        if (!md) return ""
+        return String(md)
+            .replace(/^#{1,4}\s+/gm, "")
+            .replace(/\*\*/g, "")
+            .replace(/`/g, "")
+            .trim()
+    }
 
     function statusColor(sev) {
         if (sev === "BLAD") return theme.fail
@@ -181,75 +195,168 @@ ApplicationWindow {
         backend.startup()
     }
 
-    // ---- Ambient Background Glow ----
-    Rectangle {
-        width: 520; height: 520; radius: 260
-        x: 120; y: -240
-        color: theme.glow
-        opacity: 0.055
+    // ---- Silky Smooth Ambient Backdrop (Canvas RadialGradient) ----
+    Canvas {
+        id: backdropCanvas
+        anchors.fill: parent
         z: 0
-    }
-    Rectangle {
-        width: 420; height: 420; radius: 210
-        x: win.width - 260; y: win.height - 260
-        color: theme.accent2
-        opacity: 0.045
-        z: 0
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections { target: win; function onActiveThemeChanged() { backdropCanvas.requestPaint() } }
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            if (theme.isLight) return
+
+            var g1 = ctx.createRadialGradient(width * 0.35, -40, 20, width * 0.35, -40, 560)
+            g1.addColorStop(0.0, Qt.rgba(theme.glow.r, theme.glow.g, theme.glow.b, 0.14).toString())
+            g1.addColorStop(0.55, Qt.rgba(theme.glow.r, theme.glow.g, theme.glow.b, 0.04).toString())
+            g1.addColorStop(1.0, "transparent")
+            ctx.fillStyle = g1
+            ctx.fillRect(0, 0, width, height)
+
+            var g2 = ctx.createRadialGradient(width * 0.96, height * 0.94, 10, width * 0.96, height * 0.94, 480)
+            g2.addColorStop(0.0, Qt.rgba(theme.accent2.r, theme.accent2.g, theme.accent2.b, 0.10).toString())
+            g2.addColorStop(0.6, Qt.rgba(theme.accent2.r, theme.accent2.g, theme.accent2.b, 0.02).toString())
+            g2.addColorStop(1.0, "transparent")
+            ctx.fillStyle = g2
+            ctx.fillRect(0, 0, width, height)
+        }
     }
 
-    // ---- Reusable Components ----
+    // ---- Reusable Design System Components ----
+
+    component VecIcon: Image {
+        id: vi
+        property string name: ""
+        property int size: 17
+        property color color: theme.text
+        width: size
+        height: size
+        Layout.preferredWidth: size
+        Layout.preferredHeight: size
+        source: vi.name ? backend.iconUrl(vi.name, vi.color.toString()) : ""
+        sourceSize.width: vi.size * 2
+        sourceSize.height: vi.size * 2
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        cache: true
+    }
+
+    component IconBadge: Rectangle {
+        property string iconName: ""
+        property color tint: theme.accent
+        property int boxSize: 34
+        property int iconSize: 17
+        width: boxSize; height: boxSize
+        implicitWidth: boxSize; implicitHeight: boxSize
+        radius: Math.round(boxSize * 0.28)
+        color: Qt.rgba(tint.r, tint.g, tint.b, 0.14)
+        border.width: 1
+        border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.30)
+        VecIcon {
+            anchors.centerIn: parent
+            name: parent.iconName
+            size: parent.iconSize
+            color: parent.tint
+        }
+    }
+
     component Card: Rectangle {
         color: theme.card
         border.color: theme.border
         border.width: 1
         radius: 14
+        // Crisp 1px top sheen on dark themes
+        Rectangle {
+            visible: !theme.isLight
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            height: 1
+            color: "#ffffff"
+            opacity: 0.055
+        }
     }
 
     component Pill: Rectangle {
         property string label: ""
+        property string iconName: ""
         property color badgeColor: theme.ok
-        height: 22
-        radius: 11
-        width: pTxt.implicitWidth + 16
-        color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, 0.16)
-        border.color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, 0.42)
+        height: 24
+        radius: 12
+        implicitWidth: pRow.implicitWidth + 16
+        width: implicitWidth
+        color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, 0.14)
+        border.color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, 0.38)
         border.width: 1
-        Text {
-            id: pTxt
+        Row {
+            id: pRow
             anchors.centerIn: parent
-            text: parent.label
-            color: parent.badgeColor
-            font.pixelSize: 10
-            font.bold: true
-            font.letterSpacing: 0.4
+            spacing: 5
+            VecIcon {
+                visible: Boolean(parent.parent.iconName)
+                anchors.verticalCenter: parent.verticalCenter
+                name: parent.parent.iconName
+                size: 12
+                color: parent.parent.badgeColor
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent.label
+                color: parent.parent.badgeColor
+                font.pixelSize: 10
+                font.bold: true
+                font.letterSpacing: 0.4
+            }
         }
     }
 
     component ActionBtn: Rectangle {
         id: ab
         property string text: ""
+        property string iconName: ""
         property bool primary: false
         property bool danger: false
         signal clicked()
         height: 36
-        implicitWidth: abTxt.implicitWidth + 28
+        implicitWidth: abRow.implicitWidth + 28
+        implicitHeight: 36
+        width: implicitWidth
         radius: 10
-        opacity: enabled ? 1.0 : 0.45
+        opacity: enabled ? 1.0 : 0.72
+        Layout.fillWidth: false
+        Layout.preferredWidth: implicitWidth
+        Layout.preferredHeight: height
         color: {
+            if (!enabled) return theme.cardAlt
             if (primary) return abMa.pressed ? Qt.darker(theme.accent, 1.15) : (abMa.containsMouse ? Qt.lighter(theme.accent, 1.09) : theme.accent)
-            if (danger) return abMa.containsMouse ? Qt.rgba(theme.fail.r, theme.fail.g, theme.fail.b, 0.25) : Qt.rgba(theme.fail.r, theme.fail.g, theme.fail.b, 0.12)
+            if (danger) return abMa.containsMouse ? Qt.rgba(theme.fail.r, theme.fail.g, theme.fail.b, 0.24) : Qt.rgba(theme.fail.r, theme.fail.g, theme.fail.b, 0.12)
             return abMa.containsMouse ? theme.cardAlt : theme.card
         }
-        border.width: primary ? 0 : 1
-        border.color: danger ? theme.fail : (abMa.containsMouse ? theme.borderHi : theme.border)
+        border.width: (primary && enabled) ? 0 : 1
+        border.color: !enabled ? theme.border : (danger ? theme.fail : (abMa.containsMouse ? theme.borderHi : theme.border))
         Behavior on color { ColorAnimation { duration: 110 } }
-        Text {
-            id: abTxt
+        Row {
+            id: abRow
             anchors.centerIn: parent
-            text: ab.text
-            font.pixelSize: 12
-            font.bold: true
-            color: ab.primary ? theme.accentFg : (ab.danger ? theme.fail : theme.text)
+            spacing: 7
+            VecIcon {
+                visible: Boolean(ab.iconName)
+                anchors.verticalCenter: parent.verticalCenter
+                name: ab.iconName
+                size: 14
+                color: !ab.enabled ? theme.muted : (ab.primary ? theme.accentFg : (ab.danger ? theme.fail : theme.text))
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: ab.text
+                font.pixelSize: 12
+                font.bold: true
+                color: !ab.enabled ? theme.muted : (ab.primary ? theme.accentFg : (ab.danger ? theme.fail : theme.text))
+            }
         }
         MouseArea {
             id: abMa
@@ -261,16 +368,89 @@ ApplicationWindow {
         }
     }
 
-    // ---- Main Shell ----
+    component ToggleSwitch: Rectangle {
+        id: ts
+        property bool checked: false
+        signal toggled(bool value)
+        width: 44; height: 24
+        implicitWidth: 44; implicitHeight: 24
+        radius: 12
+        color: checked ? theme.accent : theme.border
+        border.width: 1
+        border.color: checked ? Qt.lighter(theme.accent, 1.12) : theme.borderHi
+        Behavior on color { ColorAnimation { duration: 140 } }
+        Rectangle {
+            width: 18; height: 18; radius: 9
+            y: 2
+            x: ts.checked ? (ts.width - width - 3) : 3
+            color: ts.checked ? theme.accentFg : (theme.isLight ? "#ffffff" : "#d8e4ec")
+            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: ts.toggled(!ts.checked)
+        }
+    }
+
+    component RepairTile: Rectangle {
+        id: rt
+        property string iconName: "repair"
+        property color tint: theme.accent
+        property string title: ""
+        property string subtitle: ""
+        property int count: -1
+        property bool checked: false
+        signal toggled(bool value)
+        Layout.fillWidth: true
+        implicitHeight: 64
+        radius: 11
+        color: checked ? Qt.rgba(tint.r, tint.g, tint.b, 0.08) : (rtMa.containsMouse ? theme.cardAlt : Qt.rgba(theme.cardAlt.r, theme.cardAlt.g, theme.cardAlt.b, 0.45))
+        border.width: 1
+        border.color: checked ? Qt.rgba(tint.r, tint.g, tint.b, 0.36) : theme.border
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on border.color { ColorAnimation { duration: 120 } }
+        MouseArea {
+            id: rtMa
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: rt.toggled(!rt.checked)
+        }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 16
+            spacing: 13
+            IconBadge { iconName: rt.iconName; tint: rt.tint; boxSize: 36; iconSize: 17 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { text: rt.title; color: theme.text; font.bold: true; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: rt.subtitle; color: theme.muted; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+            }
+            Pill {
+                visible: rt.count >= 0
+                label: String(rt.count)
+                badgeColor: rt.count > 0 ? rt.tint : theme.muted
+            }
+            ToggleSwitch {
+                checked: rt.checked
+                onToggled: function(v) { rt.toggled(v) }
+            }
+        }
+    }
+
+    // ---- Main Layout Shell ----
     RowLayout {
         anchors.fill: parent
         spacing: 0
         z: 1
 
-        // Sidebar Rail
+        // Sidebar Navigation Rail
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: 244
+            Layout.preferredWidth: 252
             color: theme.sidebar
             Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: theme.border }
 
@@ -279,59 +459,83 @@ ApplicationWindow {
                 anchors.margins: 16
                 spacing: 6
 
-                // Brand Header
+                // Brand Logo Block
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    Layout.bottomMargin: 12
-                    Rectangle {
-                        width: 40; height: 40; radius: 12
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: theme.accent }
-                            GradientStop { position: 1.0; color: theme.accent2 }
-                        }
-                        Text { anchors.centerIn: parent; text: "KS"; color: theme.accentFg; font.bold: true; font.pixelSize: 15 }
+                    Layout.topMargin: 2
+                    Layout.bottomMargin: 16
+                    Image {
+                        source: backend.assetsBaseUrl + "/kscheck.svg"
+                        sourceSize.width: 84
+                        sourceSize.height: 84
+                        width: 42; height: 42
+                        smooth: true
+                        fillMode: Image.PreserveAspectFit
                     }
                     ColumnLayout {
+                        Layout.fillWidth: true
                         spacing: 1
-                        Text { text: "kscheck"; color: theme.text; font.bold: true; font.pixelSize: 18 }
-                        Text { text: "v" + backend.version + " · Go Engine"; color: theme.accent; font.pixelSize: 11; font.bold: true }
+                        Text { text: "kscheck"; color: theme.text; font.bold: true; font.pixelSize: 19; font.letterSpacing: 0.3 }
+                        RowLayout {
+                            spacing: 6
+                            Text { text: "v" + backend.version; color: theme.accent; font.pixelSize: 11; font.bold: true }
+                            Rectangle { width: 3; height: 3; radius: 2; color: theme.muted }
+                            Text { text: "Go Engine"; color: theme.muted; font.pixelSize: 11 }
+                        }
                     }
                 }
 
-                // Navigation
+                // Section label
+                Text {
+                    text: "NAWIGACJA"
+                    color: theme.muted
+                    font.pixelSize: 10
+                    font.bold: true
+                    font.letterSpacing: 1.2
+                    Layout.leftMargin: 10
+                    Layout.bottomMargin: 2
+                }
+
                 Repeater {
                     model: [
-                        { idx: 0, glyph: "◉", label: "Przeglad" },
-                        { idx: 1, glyph: "▦", label: "Gry i manifesty" },
-                        { idx: 2, glyph: "✦", label: "Auto-Naprawa" },
-                        { idx: 3, glyph: "⚙", label: "Linux Core" },
-                        { idx: 4, glyph: "◈", label: "Testy na zywo" },
-                        { idx: 5, glyph: "⌕", label: "Brak .exe" },
-                        { idx: 6, glyph: "↻", label: "Aktualizacje i Opcje" },
-                        { idx: 7, glyph: "▤", label: "Logi i pomoc" }
+                        { idx: 0, icon: "dashboard", label: "Przegląd" },
+                        { idx: 1, icon: "games", label: "Gry i manifesty" },
+                        { idx: 2, icon: "repair", label: "Auto-Naprawa" },
+                        { idx: 3, icon: "cpu", label: "Linux Core" },
+                        { idx: 4, icon: "activity", label: "Testy na żywo" },
+                        { idx: 5, icon: "search-file", label: "Brak .exe" },
+                        { idx: 6, icon: "settings", label: "Aktualizacje i Opcje" },
+                        { idx: 7, icon: "book", label: "Logi i pomoc" }
                     ]
                     delegate: Rectangle {
                         Layout.fillWidth: true
-                        height: 39
+                        height: 40
                         radius: 10
                         readonly property bool active: win.currentPage === modelData.idx
-                        color: active ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.15) : (nMa.containsMouse ? theme.card : "transparent")
+                        color: active ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : (nMa.containsMouse ? theme.card : "transparent")
                         border.width: active ? 1 : 0
-                        border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.42)
+                        border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.38)
                         Behavior on color { ColorAnimation { duration: 100 } }
+
+                        Rectangle {
+                            visible: active
+                            width: 3; height: 20; radius: 2
+                            anchors.left: parent.left
+                            anchors.leftMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: theme.accent
+                        }
+
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 14
+                            anchors.leftMargin: 15
                             anchors.rightMargin: 10
-                            spacing: 11
-                            Text {
-                                text: modelData.glyph
+                            spacing: 12
+                            VecIcon {
+                                name: modelData.icon
+                                size: 17
                                 color: active ? theme.accent : theme.muted
-                                font.pixelSize: 14
-                                Layout.preferredWidth: 18
-                                horizontalAlignment: Text.AlignHCenter
                             }
                             Text {
                                 text: modelData.label
@@ -359,86 +563,103 @@ ApplicationWindow {
 
                 Item { Layout.fillHeight: true }
 
-                // Quick System Card
+                // System Status Card
                 Card {
                     Layout.fillWidth: true
-                    implicitHeight: sideEnv.implicitHeight + 22
+                    implicitHeight: sideSys.implicitHeight + 24
                     ColumnLayout {
-                        id: sideEnv
+                        id: sideSys
                         anchors.fill: parent
-                        anchors.margins: 11
-                        spacing: 5
-                        Text {
-                            text: (reportData.env && reportData.env.distro_name) ? reportData.env.distro_name : "Linux"
-                            color: theme.text; font.bold: true; font.pixelSize: 12
-                            elide: Text.ElideRight; Layout.fillWidth: true
-                        }
-                        Text {
-                            text: ((reportData.env && reportData.env.desktop) ? reportData.env.desktop : "?") + " · " + ((reportData.env && reportData.env.session_type) ? reportData.env.session_type : "?")
-                            color: theme.muted; font.pixelSize: 11
-                        }
+                        anchors.margins: 12
+                        spacing: 7
                         RowLayout {
-                            spacing: 6
-                            Rectangle { width: 8; height: 8; radius: 4; color: reportData.steam_running ? theme.warn : theme.ok }
-                            Text { text: reportData.steam_running ? "Steam otwarty" : "Steam zamkniety"; color: theme.muted; font.pixelSize: 11 }
-                        }
-                        RowLayout {
-                            spacing: 6
-                            Rectangle { width: 8; height: 8; radius: 4; color: (reportData.env && reportData.env.core && reportData.env.core.polkit_agent) ? theme.ok : theme.warn }
-                            Text {
-                                text: (reportData.env && reportData.env.core && reportData.env.core.polkit_agent) ? ("Polkit OK") : "Polkit / sudo"
-                                color: theme.muted; font.pixelSize: 11
+                            Layout.fillWidth: true
+                            spacing: 9
+                            IconBadge { iconName: "cpu"; tint: theme.accent; boxSize: 28; iconSize: 14 }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Text {
+                                    text: win.envInfo.distro_name || "Linux"
+                                    color: theme.text; font.bold: true; font.pixelSize: 12
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: (win.envInfo.desktop || "?") + " · " + (win.envInfo.session_type || "?")
+                                    color: theme.muted; font.pixelSize: 10
+                                }
                             }
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 7
+                            Rectangle { width: 7; height: 7; radius: 4; color: reportData.steam_running ? theme.warn : theme.ok }
+                            Text { text: reportData.steam_running ? "Steam uruchomiony" : "Steam zamknięty"; color: theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 7
+                            Rectangle { width: 7; height: 7; radius: 4; color: win.coreInfo.polkit_agent ? theme.ok : theme.warn }
+                            Text { text: win.coreInfo.polkit_agent ? "Polkit aktywny" : "Polkit / sudo"; color: theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
                         }
                     }
                 }
 
-                // DRY-RUN Switch
-                Rectangle {
+                // Sleek DRY-RUN Switch Card
+                Card {
                     Layout.fillWidth: true
-                    height: 36; radius: 10
-                    color: backend.dryRun ? Qt.rgba(theme.warn.r, theme.warn.g, theme.warn.b, 0.16) : theme.card
-                    border.width: 1; border.color: backend.dryRun ? theme.warn : theme.border
+                    height: 46
+                    color: backend.dryRun ? Qt.rgba(theme.warn.r, theme.warn.g, theme.warn.b, 0.12) : theme.card
+                    border.color: backend.dryRun ? theme.warn : theme.border
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                        anchors.fill: parent
+                        anchors.leftMargin: 13
+                        anchors.rightMargin: 12
+                        spacing: 8
+                        VecIcon { name: "shield"; size: 15; color: backend.dryRun ? theme.warn : theme.muted }
                         Text {
-                            text: backend.dryRun ? "DRY-RUN: AKTYWNY" : "DRY-RUN: WYLACZONY"
-                            color: backend.dryRun ? theme.warn : theme.muted
-                            font.pixelSize: 11; font.bold: true; Layout.fillWidth: true
+                            text: "Tryb DRY-RUN"
+                            color: backend.dryRun ? theme.warn : theme.text
+                            font.pixelSize: 12
+                            font.bold: true
+                            Layout.fillWidth: true
                         }
-                        Rectangle { width: 9; height: 9; radius: 5; color: backend.dryRun ? theme.warn : theme.borderHi }
+                        ToggleSwitch {
+                            checked: backend.dryRun
+                            onToggled: function(v) { backend.setDryRun(v) }
+                        }
                     }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setDryRun(!backend.dryRun) }
                 }
             }
         }
 
-        // Main Workspace
+        // Right Workspace
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
 
-            // Top Bar
+            // Clean Tight Top Action Bar
             Rectangle {
                 Layout.fillWidth: true
-                height: 66
+                height: 70
                 color: "transparent"
                 Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: theme.border }
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 26; anchors.rightMargin: 26
-                    spacing: 12
+                    anchors.leftMargin: 28
+                    anchors.rightMargin: 26
+                    spacing: 10
+
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 1
+                        spacing: 2
                         Text {
                             text: [
                                 "Centrum diagnostyki",
                                 "Gry i manifesty",
                                 "Auto-Naprawa i Root / Polkit",
                                 "Linux Core i Kernel",
-                                "Aktywne testy rownolegle",
+                                "Aktywne testy równoległe",
                                 "Diagnostyka Missing game executable",
                                 "Aktualizacje i Auto-Konfiguracja",
                                 "Logi i encyklopedia"
@@ -446,35 +667,34 @@ ApplicationWindow {
                             color: theme.text; font.bold: true; font.pixelSize: 19
                         }
                         Text {
-                            text: "Silnik Go · " + (reportData.scan_duration_ms || 0) + " ms · " + ((reportData.env && reportData.env.kernel) ? ("kernel " + reportData.env.kernel) : "")
+                            text: "Silnik Go · " + (reportData.scan_duration_ms || 0) + " ms" + (win.envInfo.kernel ? (" · kernel " + win.envInfo.kernel) : "")
                             color: theme.muted; font.pixelSize: 11
                         }
                     }
 
                     Pill {
                         visible: Boolean(reportData.scan_duration_ms)
-                        label: "⚡ " + (reportData.scan_duration_ms || 0) + " ms"
+                        iconName: "zap"
+                        label: (reportData.scan_duration_ms || 0) + " ms"
                         badgeColor: theme.accent2
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: implicitWidth
                     }
-                    ActionBtn { text: "Skanuj"; enabled: !backend.busy; onClicked: backend.scan() }
+                    ActionBtn { iconName: "refresh"; text: "Skanuj"; enabled: !backend.busy; onClicked: backend.scan() }
                     ActionBtn {
-                        text: "Testuj GPU"
-                        enabled: !backend.busy
+                        iconName: "activity"; text: "Testuj GPU"; enabled: !backend.busy
                         onClicked: { win.currentPage = 4; backend.runAllTests() }
                     }
                     ActionBtn {
-                        text: "Napraw wszystko"
-                        primary: true
-                        enabled: !backend.busy
+                        iconName: "sparkle"; text: "Napraw wszystko"; primary: true; enabled: !backend.busy
                         onClicked: {
-                            var fx = reportData.fixes || { empty_download_dirs: [], incomplete_compatdirs: [], validate_ids: [] }
                             openConfirm(
-                                "Auto-Naprawa uzytkownika",
-                                "Bezpieczne, odwracalne akcje bez hasla",
-                                "• Puste downloading/: " + (fx.empty_download_dirs || []).length +
-                                "\n• Niepelne compatdata/ (.bak): " + (fx.incomplete_compatdirs || []).length +
-                                "\n• Weryfikacje Steam: " + (fx.validate_ids || []).length +
-                                "\n\n" + (backend.dryRun ? "TRYB DRY-RUN: zadne zmiany nie zostana zapisane." : "AppID 480 (Spacewar) oraz zapisy gier sa bezpiecznie pomijane."),
+                                "Auto-Naprawa użytkownika",
+                                "Bezpieczne, odwracalne akcje bez hasła",
+                                "• Puste downloading/: " + (win.fixesInfo.empty_download_dirs || []).length +
+                                "\n• Niepełne compatdata/ (.bak): " + (win.fixesInfo.incomplete_compatdirs || []).length +
+                                "\n• Weryfikacje Steam: " + (win.fixesInfo.validate_ids || []).length +
+                                "\n\n" + (backend.dryRun ? "TRYB DRY-RUN: żadne pliki nie zostaną zmienione." : "Zapisy gier oraz AppID 480 (Spacewar) są pomijane."),
                                 "",
                                 false,
                                 function() { win.currentPage = 2; backend.runFixAll(true, true, true, false, false) }
@@ -488,52 +708,49 @@ ApplicationWindow {
             Rectangle {
                 visible: Boolean(updateInfo && updateInfo.update_available)
                 Layout.fillWidth: true
-                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 14
-                height: 48
-                radius: 11
+                Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.topMargin: 14
+                height: 50; radius: 12
                 color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
                 border.width: 1; border.color: theme.accent
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 10
-                    spacing: 12
+                    anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 12; spacing: 12
+                    VecIcon { name: "download"; size: 17; color: theme.accent }
                     Text {
-                        text: "Dostepna nowa wersja kscheck v" + (updateInfo.latest_version || "") + " (obecna: v" + backend.version + ") — weryfikacja SHA-256"
+                        text: "Dostępna nowa wersja kscheck v" + (updateInfo.latest_version || "") + " (obecna: v" + backend.version + ") — weryfikacja SHA-256"
                         color: theme.text; font.bold: true; font.pixelSize: 12; Layout.fillWidth: true
                     }
                     ActionBtn {
-                        text: "Aktualizuj teraz"
-                        primary: true; height: 32
-                        enabled: !backend.busy
-                        onClicked: openConfirm("Auto-Aktualizacja kscheck", "Weryfikacja SHA-256 z GitHub Releases", "Pobiera i atomowo podmienia binarke Go oraz interfejs QML (poprzednia wersja zapisywana jako .prev).", "", false, function() { backend.applyUpdate() })
+                        iconName: "download"; text: "Aktualizuj"; primary: true; height: 32; enabled: !backend.busy
+                        onClicked: openConfirm("Auto-Aktualizacja kscheck", "Weryfikacja SHA-256 z GitHub Releases", "Pobiera i atomowo podmienia binarkę Go oraz interfejs QML (kopia poprzedniej wersji: .prev).", "", false, function() { backend.applyUpdate() })
                     }
                 }
             }
 
-            // Page Stack
+            // Pages Stack
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: win.currentPage
 
-                // === 0: OVERVIEW ===
+                // === 0: PRZEGLĄD ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 18
-                        Item { height: 10 }
+                        Item { height: 8 }
 
-                        // Hero Card
+                        // Hero Status Card
                         Card {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: heroRow.implicitHeight + 36
+                            Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: heroRow.implicitHeight + 40
                             RowLayout {
                                 id: heroRow
-                                anchors.fill: parent; anchors.margins: 18
+                                anchors.fill: parent; anchors.margins: 20
                                 spacing: 26
 
                                 Item {
-                                    width: 126; height: 126
+                                    width: 128; height: 128
                                     Shape {
                                         anchors.fill: parent
                                         preferredRendererType: Shape.CurveRenderer
@@ -542,74 +759,79 @@ ApplicationWindow {
                                             strokeColor: theme.border
                                             strokeWidth: 11
                                             capStyle: ShapePath.RoundCap
-                                            PathAngleArc { centerX: 63; centerY: 63; radiusX: 52; radiusY: 52; startAngle: -90; sweepAngle: 360 }
+                                            PathAngleArc { centerX: 64; centerY: 64; radiusX: 52; radiusY: 52; startAngle: -90; sweepAngle: 360 }
                                         }
                                         ShapePath {
                                             fillColor: "transparent"
                                             strokeColor: win.scoreColor(reportData.health_score || 0)
                                             strokeWidth: 11
                                             capStyle: ShapePath.RoundCap
-                                            PathAngleArc { centerX: 63; centerY: 63; radiusX: 52; radiusY: 52; startAngle: -90; sweepAngle: Math.max(3, (reportData.health_score || 0) * 3.6) }
+                                            PathAngleArc { centerX: 64; centerY: 64; radiusX: 52; radiusY: 52; startAngle: -90; sweepAngle: Math.max(4, (reportData.health_score || 0) * 3.6) }
                                         }
                                     }
                                     Column {
                                         anchors.centerIn: parent
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: String(reportData.health_score || 0); color: theme.text; font.bold: true; font.pixelSize: 32 }
-                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "HEALTH"; color: theme.muted; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.2 }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: String(reportData.health_score || 0); color: theme.text; font.bold: true; font.pixelSize: 33 }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "SCORE"; color: theme.muted; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.4 }
                                     }
                                 }
 
                                 ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 8
+                                    Layout.fillWidth: true; spacing: 9
                                     RowLayout {
-                                        spacing: 10
-                                        Pill { label: (reportData.cnt_fail > 0) ? "WYMAGA NAPRAWY" : ((reportData.cnt_warn > 0) ? "UWAGA" : "ZDROWY"); badgeColor: win.scoreColor(reportData.health_score || 0) }
-                                        Pill { label: "Go · " + (reportData.scan_duration_ms || 0) + " ms"; badgeColor: theme.accent }
+                                        spacing: 8
+                                        Pill {
+                                            iconName: (reportData.cnt_fail > 0) ? "alert" : "check"
+                                            label: (reportData.cnt_fail > 0) ? "WYMAGA NAPRAWY" : ((reportData.cnt_warn > 0) ? "DROBNE UWAGI" : "WSZYSTKO OK")
+                                            badgeColor: win.scoreColor(reportData.health_score || 0)
+                                        }
+                                        Pill { iconName: "zap"; label: "Go · " + (reportData.scan_duration_ms || 0) + " ms"; badgeColor: theme.accent2 }
                                     }
                                     Text {
-                                        text: (reportData.cnt_fail > 0) ? "Wykryto problemy wymagajace interwencji" : ((reportData.cnt_warn > 0) ? "System dziala dobrze — kilka pozycji do sprawdzenia" : "Steam, Proton i Linux Core sa w swietnej kondycji")
-                                        color: theme.text; font.bold: true; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                        text: (reportData.cnt_fail > 0) ? "Wykryto błędy wymagające naprawy" : ((reportData.cnt_warn > 0) ? "Steam i system działają dobrze — kilka pozycji do sprawdzenia" : "Steam, Proton i Linux Core są w świetnej kondycji")
+                                        color: theme.text; font.bold: true; font.pixelSize: 19; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     Text {
-                                        text: "OK: " + (reportData.cnt_ok || 0) + "  ·  Uwagi: " + (reportData.cnt_warn || 0) + "  ·  Bledy: " + (reportData.cnt_fail || 0) + "  ·  Protony: " + ((reportData.compat_tools || []).length + ((reportData.env && reportData.env.custom_proton_tools) ? reportData.env.custom_proton_tools.length : 0))
+                                        text: "OK: " + (reportData.cnt_ok || 0) + "  ·  Uwagi: " + (reportData.cnt_warn || 0) + "  ·  Błędy: " + (reportData.cnt_fail || 0) + "  ·  Wersje Proton: " + ((reportData.compat_tools || []).length + (win.envInfo.custom_proton_tools || []).length)
                                         color: theme.muted; font.pixelSize: 13
                                     }
                                     RowLayout {
                                         spacing: 8; Layout.topMargin: 4
-                                        ActionBtn { text: "Linux Core"; height: 32; onClicked: win.currentPage = 3 }
-                                        ActionBtn { text: "Diagnozuj .exe"; height: 32; onClicked: win.currentPage = 5 }
-                                        ActionBtn { text: "Sprawdz aktualizacje"; height: 32; enabled: !backend.busy; onClicked: backend.checkUpdates() }
+                                        ActionBtn { iconName: "cpu"; text: "Linux Core"; height: 33; onClicked: win.currentPage = 3 }
+                                        ActionBtn { iconName: "search-file"; text: "Diagnozuj .exe"; height: 33; onClicked: win.currentPage = 5 }
+                                        ActionBtn { iconName: "download"; text: "Sprawdź aktualizacje"; height: 33; enabled: !backend.busy; onClicked: backend.checkUpdates() }
                                     }
                                 }
                             }
                         }
 
-                        // KPI Row
+                        // 4 Sleek KPI Cards
                         RowLayout {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 24; Layout.rightMargin: 24
+                            Layout.leftMargin: 26; Layout.rightMargin: 26
                             spacing: 14
                             Repeater {
                                 model: {
-                                    var fx = reportData.fixes || { empty_download_dirs: [], incomplete_compatdirs: [], validate_ids: [], orphan_compatdirs: [] }
-                                    var autoCnt = (fx.empty_download_dirs || []).length + (fx.incomplete_compatdirs || []).length + (fx.validate_ids || []).length
+                                    var autoCnt = (win.fixesInfo.empty_download_dirs || []).length + (win.fixesInfo.incomplete_compatdirs || []).length + (win.fixesInfo.validate_ids || []).length
                                     var privNeeded = (reportData.privileged_fixes || []).filter(function(f) { return f.needed }).length
-                                    var c = (reportData.env && reportData.env.core) ? reportData.env.core : {}
                                     return [
-                                        { lbl: "Gry i manifesty", val: String((reportData.games || []).length), sub: (reportData.libraries || []).length + " bibliotek", col: theme.accent },
-                                        { lbl: "Auto-naprawy", val: String(autoCnt), sub: "Bez hasla (.bak)", col: autoCnt > 0 ? theme.warn : theme.ok },
-                                        { lbl: "Linux Core (root)", val: String(privNeeded), sub: (reportData.privileged_fixes || []).length + " opcji tuningu", col: privNeeded > 0 ? theme.fail : theme.ok },
-                                        { lbl: "RAM / ZRAM", val: Math.round(c.mem_used_pct || 0) + "%", sub: c.zram_active ? "ZRAM aktywny" : "Swap klasyczny", col: theme.accent2 }
+                                        { icon: "games", lbl: "Gry i manifesty", val: String((reportData.games || []).length), sub: (reportData.libraries || []).length + " bibliotek Steam", col: theme.accent },
+                                        { icon: "repair", lbl: "Gotowe auto-naprawy", val: String(autoCnt), sub: "Bez hasła (kopie .bak)", col: autoCnt > 0 ? theme.warn : theme.ok },
+                                        { icon: "lock", lbl: "Naprawy systemowe", val: String(privNeeded), sub: (reportData.privileged_fixes || []).length + " opcji Linux Core", col: privNeeded > 0 ? theme.fail : theme.ok },
+                                        { icon: "cpu", lbl: "Pamięć RAM", val: Math.round(win.coreInfo.mem_used_pct || 0) + "%", sub: win.coreInfo.zram_active ? "ZRAM aktywny" : "Swap klasyczny", col: theme.accent2 }
                                     ]
                                 }
                                 delegate: Card {
-                                    Layout.fillWidth: true; height: 92
-                                    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 3; radius: 2; color: modelData.col; opacity: 0.7 }
-                                    ColumnLayout {
-                                        anchors.fill: parent; anchors.margins: 14; spacing: 2
-                                        Text { text: modelData.lbl; color: theme.muted; font.pixelSize: 12 }
-                                        Text { text: modelData.val; color: modelData.col; font.bold: true; font.pixelSize: 26 }
-                                        Text { text: modelData.sub; color: theme.muted; font.pixelSize: 11 }
+                                    Layout.fillWidth: true; height: 96
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.margins: 16; spacing: 14
+                                        IconBadge { iconName: modelData.icon; tint: modelData.col; boxSize: 42; iconSize: 20 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: modelData.lbl; color: theme.muted; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: modelData.val; color: theme.text; font.bold: true; font.pixelSize: 24 }
+                                            Text { text: modelData.sub; color: modelData.col; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        }
                                     }
                                 }
                             }
@@ -618,27 +840,28 @@ ApplicationWindow {
                         // Issues Card
                         Card {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 24; Layout.rightMargin: 24
-                            Layout.bottomMargin: 24
-                            implicitHeight: ovIss.implicitHeight + 32
+                            Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                            implicitHeight: ovIss.implicitHeight + 36
                             ColumnLayout {
                                 id: ovIss
-                                anchors.fill: parent; anchors.margins: 16; spacing: 10
+                                anchors.fill: parent; anchors.margins: 18; spacing: 11
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: "Najwazniejsze problemy"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
-                                    ActionBtn { text: "Otworz Auto-Naprawe"; height: 30; onClicked: win.currentPage = 2 }
+                                    Layout.fillWidth: true; spacing: 10
+                                    IconBadge { iconName: "alert"; tint: (reportData.cnt_fail > 0) ? theme.fail : theme.warn; boxSize: 30; iconSize: 15 }
+                                    Text { text: "Najważniejsze wykryte uwagi i błędy"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                    ActionBtn { iconName: "repair"; text: "Przejdź do naprawy"; height: 32; onClicked: win.currentPage = 2 }
                                 }
                                 Repeater {
                                     model: ((reportData.issues || []).filter(function(i) { return i.severity === "BLAD" || i.severity === "UWAGA" })).slice(0, 14)
                                     delegate: Rectangle {
                                         Layout.fillWidth: true
-                                        implicitHeight: ir.implicitHeight + 16
-                                        radius: 9; color: theme.cardAlt
+                                        implicitHeight: ir.implicitHeight + 18
+                                        radius: 10; color: theme.cardAlt
+                                        border.width: 1; border.color: theme.border
                                         RowLayout {
                                             id: ir
-                                            anchors.fill: parent; anchors.margins: 8; anchors.leftMargin: 12; spacing: 10
-                                            Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity) }
+                                            anchors.fill: parent; anchors.margins: 9; anchors.leftMargin: 12; spacing: 12
+                                            Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity); Layout.fillWidth: false; Layout.preferredWidth: implicitWidth }
                                             ColumnLayout {
                                                 Layout.fillWidth: true; spacing: 2
                                                 Text { text: modelData.message; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -646,39 +869,53 @@ ApplicationWindow {
                                             }
                                             ActionBtn {
                                                 visible: Boolean(modelData.appid && modelData.appid !== "480")
-                                                text: "Zweryfikuj"; height: 28
+                                                iconName: "refresh"; text: "Zweryfikuj"; height: 30
                                                 onClicked: backend.validateGame(modelData.appid)
                                             }
                                         }
                                     }
                                 }
-                                Text {
+                                RowLayout {
                                     visible: ((reportData.issues || []).filter(function(i) { return i.severity === "BLAD" || i.severity === "UWAGA" })).length === 0
-                                    text: "Zero wykrytych bledow i ostrzezen."
-                                    color: theme.ok; font.pixelSize: 13
+                                    spacing: 10
+                                    IconBadge { iconName: "check"; tint: theme.ok; boxSize: 32; iconSize: 16 }
+                                    Text { text: "Zero wykrytych błędów i ostrzeżeń — konfiguracja wygląda świetnie."; color: theme.ok; font.pixelSize: 13; font.bold: true }
                                 }
                             }
                         }
                     }
                 }
 
-                // === 1: GAMES ===
+                // === 1: GRY I MANIFESTY ===
                 RowLayout {
                     spacing: 0
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 22; spacing: 12
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
-                            TextField {
-                                Layout.fillWidth: true
-                                placeholderText: "Szukaj gry lub AppID..."
-                                color: theme.text; placeholderTextColor: theme.muted
-                                background: Rectangle { color: theme.card; border.color: theme.border; border.width: 1; radius: 10 }
-                                leftPadding: 14; rightPadding: 14; implicitHeight: 38
-                                onTextChanged: win.gameSearch = text
+                            Rectangle {
+                                Layout.fillWidth: true; height: 38; radius: 10
+                                color: theme.card; border.color: theme.border; border.width: 1
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                                    VecIcon { name: "search"; size: 15; color: theme.muted }
+                                    TextInput {
+                                        Layout.fillWidth: true
+                                        color: theme.text
+                                        font.pixelSize: 13
+                                        clip: true
+                                        onTextChanged: win.gameSearch = text
+                                        Text {
+                                            visible: !parent.text
+                                            text: "Szukaj gry lub AppID..."
+                                            color: theme.muted
+                                            font.pixelSize: 13
+                                        }
+                                    }
+                                }
                             }
                             Repeater {
-                                model: [{ id: "ALL", l: "Wszystkie" }, { id: "BLAD", l: "Bledy" }, { id: "UWAGA", l: "Uwagi" }, { id: "OK", l: "OK" }, { id: "TOOLS", l: "Protony" }]
+                                model: [{ id: "ALL", l: "Wszystkie" }, { id: "BLAD", l: "Błędy" }, { id: "UWAGA", l: "Uwagi" }, { id: "OK", l: "OK" }, { id: "TOOLS", l: "Protony" }]
                                 delegate: ActionBtn { text: modelData.l; primary: win.gameFilter === modelData.id; height: 38; onClicked: win.gameFilter = modelData.id }
                             }
                         }
@@ -689,20 +926,20 @@ ApplicationWindow {
                                 model: win.filteredGames()
                                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                 delegate: Rectangle {
-                                    width: ListView.view.width; height: 56; radius: 9
+                                    width: ListView.view.width; height: 58; radius: 10
                                     readonly property bool isSel: Boolean(win.selectedGame && win.selectedGame.appid === modelData.appid)
                                     color: isSel ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16) : (gMa.containsMouse ? theme.cardAlt : "transparent")
                                     border.width: isSel ? 1 : 0; border.color: theme.accent
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 14; spacing: 12
-                                        Pill { label: modelData.status; badgeColor: win.statusColor(modelData.status) }
+                                        Pill { label: modelData.status; badgeColor: win.statusColor(modelData.status); Layout.fillWidth: false; Layout.preferredWidth: implicitWidth }
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 2
                                             Text { text: modelData.name; color: theme.text; font.bold: true; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
                                             Text { text: "AppID " + modelData.appid + " · " + (modelData.state_desc || "?"); color: theme.muted; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
                                         }
                                         ColumnLayout {
-                                            spacing: 3; Layout.preferredWidth: 100
+                                            spacing: 3; Layout.preferredWidth: 106
                                             Text { Layout.alignment: Qt.AlignRight; text: win.fmtBytes(modelData.size_on_disk); color: theme.muted; font.pixelSize: 11; font.family: "monospace" }
                                             Rectangle {
                                                 Layout.fillWidth: true; height: 4; radius: 2; color: theme.border
@@ -716,10 +953,10 @@ ApplicationWindow {
                         }
                     }
 
-                    // Slide-Over Inspector
+                    // Slide-Over Detail Inspector
                     Rectangle {
                         visible: Boolean(win.selectedGame)
-                        Layout.fillHeight: true; Layout.preferredWidth: 350
+                        Layout.fillHeight: true; Layout.preferredWidth: 356
                         color: theme.sidebar
                         Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: theme.border }
                         ScrollView {
@@ -728,33 +965,40 @@ ApplicationWindow {
                                 width: parent.width; spacing: 10
                                 Item { height: 12 }
                                 RowLayout {
-                                    Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18
-                                    Text { text: win.selectedGame ? win.selectedGame.name : ""; color: theme.text; font.bold: true; font.pixelSize: 16; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                    Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; spacing: 8
+                                    IconBadge { iconName: "games"; tint: theme.accent; boxSize: 34; iconSize: 17 }
+                                    Text { text: win.selectedGame ? win.selectedGame.name : ""; color: theme.text; font.bold: true; font.pixelSize: 15; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                     ActionBtn { text: "✕"; height: 30; implicitWidth: 34; onClicked: win.selectedGame = null }
                                 }
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; spacing: 7
+                                    Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; spacing: 8
                                     Pill { visible: Boolean(win.selectedGame); label: win.selectedGame ? win.selectedGame.status : ""; badgeColor: win.selectedGame ? win.statusColor(win.selectedGame.status) : theme.ok }
                                     Text { text: win.selectedGame ? ("AppID: " + win.selectedGame.appid + "  ·  " + win.fmtBytes(win.selectedGame.size_on_disk)) : ""; color: theme.muted; font.pixelSize: 12; font.family: "monospace" }
                                     Text { text: win.selectedGame ? ("StateFlags: " + win.selectedGame.state_desc) : ""; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                    Text { text: win.selectedGame ? ("Katalog:\n" + (win.selectedGame.game_path || "-")) : ""; color: theme.muted; font.pixelSize: 11; font.family: "monospace"; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
-                                    Text { text: win.selectedGame ? ("compatdata:\n" + (win.selectedGame.compat_path || "(brak)")) : ""; color: theme.muted; font.pixelSize: 11; font.family: "monospace"; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                    Card {
+                                        Layout.fillWidth: true; implicitHeight: ptCol.implicitHeight + 18; color: theme.bg
+                                        ColumnLayout {
+                                            id: ptCol; anchors.fill: parent; anchors.margins: 9; spacing: 6
+                                            Text { text: win.selectedGame ? ("Katalog:\n" + (win.selectedGame.game_path || "-")) : ""; color: theme.muted; font.pixelSize: 11; font.family: "monospace"; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                            Text { text: win.selectedGame ? ("compatdata:\n" + (win.selectedGame.compat_path || "(brak)")) : ""; color: theme.muted; font.pixelSize: 11; font.family: "monospace"; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                        }
+                                    }
                                     Text {
                                         visible: Boolean(win.selectedGame && win.selectedGame.issues && win.selectedGame.issues.length > 0)
                                         text: (win.selectedGame && win.selectedGame.issues) ? ("Uwagi:\n" + win.selectedGame.issues.join("\n")) : ""
                                         color: theme.warn; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
-                                    Item { height: 6 }
-                                    ActionBtn { Layout.fillWidth: true; text: "Zweryfikuj w Steam"; primary: true; enabled: Boolean(!backend.busy && win.selectedGame && win.selectedGame.appid !== "480"); onClicked: backend.validateGame(win.selectedGame.appid) }
+                                    Item { height: 4 }
+                                    ActionBtn { Layout.fillWidth: true; Layout.preferredWidth: 320; iconName: "refresh"; text: "Zweryfikuj w Steam"; primary: true; enabled: Boolean(!backend.busy && win.selectedGame && win.selectedGame.appid !== "480"); onClicked: backend.validateGame(win.selectedGame.appid) }
                                     ActionBtn {
-                                        Layout.fillWidth: true; text: "Reset prefiksu (.bak)"; danger: true
+                                        Layout.fillWidth: true; Layout.preferredWidth: 320; iconName: "archive"; text: "Reset prefiksu (.bak)"; danger: true
                                         enabled: Boolean(!backend.busy && win.selectedGame && win.selectedGame.appid !== "480" && win.selectedGame.compat_path)
                                         onClicked: {
                                             var gid = win.selectedGame.appid
-                                            openConfirm("Reset prefiksu Proton", "AppID " + gid, "Przeniesie compatdata/" + gid + " do kopii .bak_<data>. Wymaga zamknietego Steam.", "", false, function() { backend.resetPrefix(gid) })
+                                            openConfirm("Reset prefiksu Proton", "AppID " + gid, "Przeniesie compatdata/" + gid + " do kopii .bak_<data>. Wymaga zamkniętego Steam.", "", false, function() { backend.resetPrefix(gid) })
                                         }
                                     }
-                                    ActionBtn { Layout.fillWidth: true; text: "Otworz folder gry"; enabled: Boolean(win.selectedGame && win.selectedGame.game_path); onClicked: backend.openFolder(win.selectedGame.game_path) }
+                                    ActionBtn { Layout.fillWidth: true; Layout.preferredWidth: 320; iconName: "folder"; text: "Otwórz folder gry"; enabled: Boolean(win.selectedGame && win.selectedGame.game_path); onClicked: backend.openFolder(win.selectedGame.game_path) }
                                 }
                                 Item { height: 14 }
                             }
@@ -762,76 +1006,144 @@ ApplicationWindow {
                     }
                 }
 
-                // === 2: AUTO-FIX & POLKIT ===
+                // === 2: AUTO-NAPRAWA (COMPLETELY REDESIGNED!) ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
 
+                        // Section A: Safe Repairs as Sleek Icon Toggle Tiles
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: ufCol.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: ufCol.implicitHeight + 36
                             ColumnLayout {
                                 id: ufCol
-                                anchors.fill: parent; anchors.margins: 18; spacing: 9
-                                Text { text: "A. Bezpieczne naprawy uzytkownika (bez hasla, odwracalne)"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                CheckBox { text: "Puste steamapps/downloading/ (" + ((reportData.fixes && reportData.fixes.empty_download_dirs) ? reportData.fixes.empty_download_dirs.length : 0) + ")"; checked: win.fixDl; onToggled: win.fixDl = checked; contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 } }
-                                CheckBox { text: "Niepelne compatdata/ -> kopia .bak (" + ((reportData.fixes && reportData.fixes.incomplete_compatdirs) ? reportData.fixes.incomplete_compatdirs.length : 0) + ")"; checked: win.fixCompat; onToggled: win.fixCompat = checked; contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 } }
-                                CheckBox { text: "Kolejka steam://validate/ (" + ((reportData.fixes && reportData.fixes.validate_ids) ? reportData.fixes.validate_ids.length : 0) + ")"; checked: win.fixValidate; onToggled: win.fixValidate = checked; contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 } }
-                                CheckBox { text: "Odswiez cache Steam (htmlcache / httpcache / appinfo.vdf)"; checked: win.fixCache; onToggled: win.fixCache = checked; contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 } }
-                                CheckBox { text: "Archiwizuj logi ~/steam-*.log (" + ((reportData.env && reportData.env.proton_logs) ? reportData.env.proton_logs.length : 0) + ")"; checked: win.fixLogs; onToggled: win.fixLogs = checked; contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 } }
+                                anchors.fill: parent; anchors.margins: 18; spacing: 12
                                 RowLayout {
-                                    spacing: 10; Layout.topMargin: 6
-                                    ActionBtn { text: backend.dryRun ? "Symuluj naprawy" : "Wykonaj wybrane"; primary: true; enabled: !backend.busy; onClicked: backend.runFixAll(win.fixDl, win.fixCompat, win.fixValidate, win.fixCache, win.fixLogs) }
-                                    ActionBtn { text: backend.dryRun ? "Wylacz DRY-RUN" : "Wlacz DRY-RUN"; onClicked: backend.setDryRun(!backend.dryRun) }
+                                    Layout.fillWidth: true; spacing: 12
+                                    IconBadge { iconName: "shield"; tint: theme.ok; boxSize: 36; iconSize: 18 }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 1
+                                        Text { text: "A. Bezpieczne naprawy użytkownika"; color: theme.text; font.bold: true; font.pixelSize: 15 }
+                                        Text { text: "Odwracalne operacje bez hasła administratora (zapisy gier i AppID 480 są chronione)"; color: theme.muted; font.pixelSize: 12 }
+                                    }
+                                }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: 2
+                                    rowSpacing: 10
+                                    columnSpacing: 10
+
+                                    RepairTile {
+                                        iconName: "trash"; tint: theme.accent
+                                        title: "Puste katalogi downloading/"
+                                        subtitle: "Bezpieczne rmdir przy zamkniętym Steam"
+                                        count: (win.fixesInfo.empty_download_dirs || []).length
+                                        checked: win.fixDl; onToggled: function(v) { win.fixDl = v }
+                                    }
+                                    RepairTile {
+                                        iconName: "archive"; tint: theme.warn
+                                        title: "Niepełne prefiksy compatdata/"
+                                        subtitle: "Kopia zapasowa .bak_<data> (bez 480)"
+                                        count: (win.fixesInfo.incomplete_compatdirs || []).length
+                                        checked: win.fixCompat; onToggled: function(v) { win.fixCompat = v }
+                                    }
+                                    RepairTile {
+                                        iconName: "refresh"; tint: theme.ok
+                                        title: "Weryfikacja plików w Steam"
+                                        subtitle: "Oficjalna kolejka steam://validate/<ID>"
+                                        count: (win.fixesInfo.validate_ids || []).length
+                                        checked: win.fixValidate; onToggled: function(v) { win.fixValidate = v }
+                                    }
+                                    RepairTile {
+                                        iconName: "hard-drive"; tint: theme.info
+                                        title: "Odświeżenie cache Steam"
+                                        subtitle: "htmlcache, httpcache, appinfo.vdf -> .bak"
+                                        checked: win.fixCache; onToggled: function(v) { win.fixCache = v }
+                                    }
+                                    RepairTile {
+                                        Layout.columnSpan: 2
+                                        iconName: "book"; tint: theme.accent2
+                                        title: "Archiwizacja logów ~/steam-*.log"
+                                        subtitle: "Przenosi stare logi PROTON_LOG=1 do archiwum w ~/.local/state/kscheck/"
+                                        count: (win.envInfo.proton_logs || []).length
+                                        checked: win.fixLogs; onToggled: function(v) { win.fixLogs = v }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10; Layout.topMargin: 4
+                                    ActionBtn { iconName: "sparkle"; text: backend.dryRun ? "Symuluj wybrane naprawy" : "Wykonaj wybrane naprawy"; primary: true; enabled: !backend.busy; onClicked: backend.runFixAll(win.fixDl, win.fixCompat, win.fixValidate, win.fixCache, win.fixLogs) }
+                                    ActionBtn { iconName: "shield"; text: backend.dryRun ? "Wyłącz DRY-RUN" : "Włącz DRY-RUN"; onClicked: backend.setDryRun(!backend.dryRun) }
+                                    Item { Layout.fillWidth: true }
+                                    Text { text: backend.dryRun ? "Tryb bezpiecznego podglądu" : "Zmiany tworzą kopie .bak"; color: theme.muted; font.pixelSize: 11 }
                                 }
                             }
                         }
 
+                        // Section B: Linux Core / Polkit
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: pfCol.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: pfCol.implicitHeight + 36
                             ColumnLayout {
                                 id: pfCol
-                                anchors.fill: parent; anchors.margins: 18; spacing: 10
+                                anchors.fill: parent; anchors.margins: 18; spacing: 12
                                 RowLayout {
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: true; spacing: 12
+                                    IconBadge { iconName: "lock"; tint: theme.warn; boxSize: 36; iconSize: 18 }
                                     ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 2
-                                        Text { text: "B. Linux Core / Naprawy systemowe (natywne haslo root Polkit)"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                        Text { text: "Aplikacja nigdy nie dziala jako root. Klikniecie otwiera bezpieczne okno Polkit (pkexec) dla pojedynczej komendy."; color: theme.muted; font.pixelSize: 12 }
+                                        Layout.fillWidth: true; spacing: 1
+                                        Text { text: "B. Linux Core i uprawnienia systemowe (Polkit)"; color: theme.text; font.bold: true; font.pixelSize: 15 }
+                                        Text { text: "Aplikacja nigdy nie działa jako root — podnosi uprawnienia pojedynczo przez natywne okno pkexec."; color: theme.muted; font.pixelSize: 12 }
                                     }
                                     ActionBtn {
-                                        text: "Wykonaj zalecane"
+                                        iconName: "lock"; text: "Wykonaj zalecane"
                                         enabled: Boolean(!backend.busy && (reportData.privileged_fixes || []).some(function(f) { return f.needed }))
-                                        onClicked: openConfirm("Autoryzacja Polkit (Root)", "Wszystkie zalecane naprawy systemowe", "System wyswietli bezpieczne okno hasla administratora dla kazdej zalecanej operacji.", "", true, function() { backend.runAllNeededPrivFixes() })
+                                        onClicked: openConfirm("Autoryzacja Polkit (Root)", "Wszystkie zalecane naprawy systemowe", "System wyświetli bezpieczne okno hasła administratora dla każdej zalecanej operacji.", "", true, function() { backend.runAllNeededPrivFixes() })
                                     }
                                 }
+
+                                Rectangle {
+                                    visible: (reportData.privileged_fixes || []).length === 0
+                                    Layout.fillWidth: true; height: 52; radius: 10
+                                    color: Qt.rgba(theme.ok.r, theme.ok.g, theme.ok.b, 0.08)
+                                    border.width: 1; border.color: Qt.rgba(theme.ok.r, theme.ok.g, theme.ok.b, 0.3)
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
+                                        VecIcon { name: "check"; size: 18; color: theme.ok }
+                                        Text { text: "Linux Core jest w pełni zoptymalizowany — brak zalecanych ani opcjonalnych napraw."; color: theme.ok; font.bold: true; font.pixelSize: 12; Layout.fillWidth: true }
+                                    }
+                                }
+
                                 Repeater {
                                     model: reportData.privileged_fixes || []
                                     delegate: Rectangle {
-                                        Layout.fillWidth: true; implicitHeight: pfr.implicitHeight + 20; radius: 10; color: theme.cardAlt
-                                        border.width: modelData.needed ? 1 : 0; border.color: Qt.rgba(theme.warn.r, theme.warn.g, theme.warn.b, 0.5)
+                                        Layout.fillWidth: true; implicitHeight: pfr.implicitHeight + 20; radius: 11; color: theme.cardAlt
+                                        border.width: 1; border.color: modelData.needed ? Qt.rgba(theme.warn.r, theme.warn.g, theme.warn.b, 0.45) : theme.border
                                         RowLayout {
                                             id: pfr
                                             anchors.fill: parent; anchors.margins: 10; anchors.leftMargin: 14; spacing: 12
                                             ColumnLayout {
-                                                Layout.fillWidth: true; spacing: 3
+                                                Layout.fillWidth: true; spacing: 4
                                                 RowLayout {
-                                                    spacing: 8
+                                                    spacing: 7
                                                     Pill { label: modelData.needed ? "ZALECANE" : "OPCJONALNE"; badgeColor: modelData.needed ? theme.warn : theme.info }
                                                     Pill { label: modelData.category || "SYSTEM"; badgeColor: win.catColor(modelData.category) }
                                                     Pill { visible: Boolean(modelData.current && modelData.target); label: (modelData.current || "") + " → " + (modelData.target || ""); badgeColor: theme.accent2 }
                                                 }
                                                 Text { text: modelData.title; color: theme.text; font.bold: true; font.pixelSize: 13 }
                                                 Text { text: modelData.reason; color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                                Text { text: modelData.preview; color: theme.accent; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                                Rectangle {
+                                                    Layout.fillWidth: true; implicitHeight: pcv.implicitHeight + 10; radius: 6; color: theme.bg
+                                                    Text { id: pcv; anchors.fill: parent; anchors.margins: 5; text: modelData.preview; color: theme.accent; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                                                }
                                             }
                                             ActionBtn {
-                                                text: "Autoryzuj i ustaw"
+                                                iconName: "lock"; text: "Autoryzuj"
                                                 enabled: !backend.busy
-                                                onClicked: openConfirm(modelData.title, "Wymaga uprawnien root (Polkit / pkexec)", modelData.reason, modelData.preview, true, function() { backend.runPrivilegedFixById(modelData.id) })
+                                                onClicked: openConfirm(modelData.title, "Wymaga uprawnień root (Polkit / pkexec)", modelData.reason, modelData.preview, true, function() { backend.runPrivilegedFixById(modelData.id) })
                                             }
                                         }
                                     }
@@ -839,25 +1151,31 @@ ApplicationWindow {
                             }
                         }
 
+                        // Live Activity Console
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
-                            height: 210
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                            height: 220
                             ColumnLayout {
-                                anchors.fill: parent; anchors.margins: 14; spacing: 8
+                                anchors.fill: parent; anchors.margins: 16; spacing: 10
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: "Dziennik operacji na zywo"; color: theme.text; font.bold: true; font.pixelSize: 13; Layout.fillWidth: true }
-                                    ActionBtn { text: "Wyczysc"; height: 28; onClicked: win.activityLog = [] }
+                                    Layout.fillWidth: true; spacing: 10
+                                    IconBadge { iconName: "terminal"; tint: theme.accent2; boxSize: 30; iconSize: 15 }
+                                    Text { text: "Dziennik operacji na żywo"; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
+                                    ActionBtn { iconName: "trash"; text: "Wyczyść"; height: 30; onClicked: win.activityLog = [] }
                                 }
-                                ListView {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-                                    model: win.activityLog
-                                    onCountChanged: positionViewAtEnd()
-                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                    delegate: Text {
-                                        width: ListView.view.width
-                                        text: "[" + modelData.ts + "] [" + modelData.sev + "] " + modelData.msg
-                                        color: win.statusColor(modelData.sev); font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere
+                                Rectangle {
+                                    Layout.fillWidth: true; Layout.fillHeight: true; radius: 9; color: theme.bg; border.width: 1; border.color: theme.border
+                                    ListView {
+                                        anchors.fill: parent; anchors.margins: 10; spacing: 4; clip: true
+                                        model: win.activityLog
+                                        onCountChanged: positionViewAtEnd()
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        delegate: RowLayout {
+                                            width: ListView.view.width; spacing: 8
+                                            Text { text: modelData.ts; color: theme.muted; font.family: "monospace"; font.pixelSize: 11 }
+                                            Text { text: "[" + modelData.sev + "]"; color: win.statusColor(modelData.sev); font.family: "monospace"; font.bold: true; font.pixelSize: 11; Layout.preferredWidth: 58 }
+                                            Text { text: modelData.msg; color: theme.text; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                        }
                                     }
                                 }
                             }
@@ -871,30 +1189,35 @@ ApplicationWindow {
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
-
                         GridLayout {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
                             columns: 2; rowSpacing: 14; columnSpacing: 14
 
                             Card {
-                                Layout.fillWidth: true; implicitHeight: cpuCol.implicitHeight + 28
+                                Layout.fillWidth: true; implicitHeight: cpuCol.implicitHeight + 32
                                 ColumnLayout {
-                                    id: cpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                                    Pill { label: "CPU & SCHEDULER"; badgeColor: theme.accent }
+                                    id: cpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 7
+                                    RowLayout { spacing: 10
+                                        IconBadge { iconName: "cpu"; tint: theme.accent; boxSize: 32; iconSize: 16 }
+                                        Pill { label: "CPU & SCHEDULER"; badgeColor: theme.accent }
+                                    }
                                     Text { text: win.coreInfo.cpu_model || "Procesor"; color: theme.text; font.bold: true; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                    Text { text: "Watki: " + (win.coreInfo.cpu_threads || "?") + "  ·  Governor: " + (win.coreInfo.cpu_governor || "?") + "  ·  Uptime: " + (win.coreInfo.uptime_human || "?"); color: theme.muted; font.pixelSize: 12 }
+                                    Text { text: "Wątki: " + (win.coreInfo.cpu_threads || "?") + "  ·  Governor: " + (win.coreInfo.cpu_governor || "?") + "  ·  Uptime: " + (win.coreInfo.uptime_human || "?"); color: theme.muted; font.pixelSize: 12 }
                                     Text { text: "sched_ext: " + (win.coreInfo.sched_ext_state || "nieaktywny") + (win.coreInfo.sched_ext_ops ? (" (" + win.coreInfo.sched_ext_ops + ")") : ""); color: theme.accent2; font.pixelSize: 12; font.family: "monospace" }
                                 }
                             }
 
                             Card {
-                                Layout.fillWidth: true; implicitHeight: ramCol.implicitHeight + 28
+                                Layout.fillWidth: true; implicitHeight: ramCol.implicitHeight + 32
                                 ColumnLayout {
-                                    id: ramCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                                    Pill { label: "RAM / SWAP / ZRAM"; badgeColor: theme.accent2 }
+                                    id: ramCol; anchors.fill: parent; anchors.margins: 16; spacing: 7
+                                    RowLayout { spacing: 10
+                                        IconBadge { iconName: "hard-drive"; tint: theme.accent2; boxSize: 32; iconSize: 16 }
+                                        Pill { label: "RAM / SWAP / ZRAM"; badgeColor: theme.accent2 }
+                                    }
                                     Text { text: win.fmtBytes((win.coreInfo.mem_total_bytes || 0) - (win.coreInfo.mem_avail_bytes || 0)) + " / " + win.fmtBytes(win.coreInfo.mem_total_bytes || 0) + " (" + Math.round(win.coreInfo.mem_used_pct || 0) + "%)"; color: theme.text; font.bold: true; font.pixelSize: 14 }
                                     Rectangle {
-                                        Layout.fillWidth: true; height: 7; radius: 4; color: theme.border
+                                        Layout.fillWidth: true; height: 8; radius: 4; color: theme.border
                                         Rectangle { width: parent.width * Math.min(1, (win.coreInfo.mem_used_pct || 0) / 100); height: parent.height; radius: 4; color: theme.accent2 }
                                     }
                                     Text { text: "Swap: " + win.fmtBytes(win.coreInfo.swap_total_bytes || 0) + "  ·  ZRAM: " + (win.coreInfo.zram_active ? "TAK" : "NIE") + "  ·  swappiness: " + (win.coreInfo.swappiness !== undefined && win.coreInfo.swappiness !== null ? win.coreInfo.swappiness : "?"); color: theme.muted; font.pixelSize: 12 }
@@ -902,10 +1225,13 @@ ApplicationWindow {
                             }
 
                             Card {
-                                Layout.fillWidth: true; implicitHeight: gpuCol.implicitHeight + 28
+                                Layout.fillWidth: true; implicitHeight: gpuCol.implicitHeight + 32
                                 ColumnLayout {
-                                    id: gpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
-                                    Pill { label: "GPU, WAYLAND & POLKIT"; badgeColor: theme.ok }
+                                    id: gpuCol; anchors.fill: parent; anchors.margins: 16; spacing: 7
+                                    RowLayout { spacing: 10
+                                        IconBadge { iconName: "activity"; tint: theme.ok; boxSize: 32; iconSize: 16 }
+                                        Pill { label: "GPU, WAYLAND & POLKIT"; badgeColor: theme.ok }
+                                    }
                                     Repeater {
                                         model: win.coreInfo.gpus || []
                                         delegate: Text { text: modelData.card + ": " + modelData.vendor + " (sterownik: " + (modelData.driver || "?") + ")"; color: theme.text; font.bold: true; font.pixelSize: 12 }
@@ -916,10 +1242,13 @@ ApplicationWindow {
                             }
 
                             Card {
-                                Layout.fillWidth: true; implicitHeight: sysCol.implicitHeight + 28
+                                Layout.fillWidth: true; implicitHeight: sysCol.implicitHeight + 32
                                 ColumnLayout {
-                                    id: sysCol; anchors.fill: parent; anchors.margins: 16; spacing: 5
-                                    Pill { label: "PARAMETRY JADRA"; badgeColor: theme.warn }
+                                    id: sysCol; anchors.fill: parent; anchors.margins: 16; spacing: 6
+                                    RowLayout { spacing: 10
+                                        IconBadge { iconName: "shield"; tint: theme.warn; boxSize: 32; iconSize: 16 }
+                                        Pill { label: "PARAMETRY JĄDRA"; badgeColor: theme.warn }
+                                    }
                                     Text { text: "vm.max_map_count = " + (win.coreInfo.max_map_count !== null && win.coreInfo.max_map_count !== undefined ? win.coreInfo.max_map_count : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                     Text { text: "split_lock_mitigate = " + (win.coreInfo.split_lock_mitigate !== null && win.coreInfo.split_lock_mitigate !== undefined ? win.coreInfo.split_lock_mitigate : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
                                     Text { text: "inotify.max_user_watches = " + (win.coreInfo.inotify_max_watches !== null && win.coreInfo.inotify_max_watches !== undefined ? win.coreInfo.inotify_max_watches : "?"); color: theme.text; font.family: "monospace"; font.pixelSize: 12 }
@@ -928,44 +1257,43 @@ ApplicationWindow {
                             }
                         }
 
-                        // Orphan compatdata card
                         Card {
-                            visible: Boolean(reportData.fixes && reportData.fixes.orphan_compatdirs && reportData.fixes.orphan_compatdirs.length > 0)
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: orpCol.implicitHeight + 28
+                            visible: Boolean(win.fixesInfo.orphan_compatdirs && win.fixesInfo.orphan_compatdirs.length > 0)
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: orpCol.implicitHeight + 32
                             ColumnLayout {
                                 id: orpCol; anchors.fill: parent; anchors.margins: 16; spacing: 8
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: "Osierocone prefiksy compatdata/ (" + ((reportData.fixes && reportData.fixes.orphan_compatdirs) ? reportData.fixes.orphan_compatdirs.length : 0) + ")"; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
+                                    Layout.fillWidth: true; spacing: 10
+                                    IconBadge { iconName: "archive"; tint: theme.warn; boxSize: 32; iconSize: 16 }
+                                    Text { text: "Osierocone prefiksy compatdata/ (" + ((win.fixesInfo.orphan_compatdirs || []).length) + ")"; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
                                     ActionBtn {
-                                        text: "Archiwizuj (.bak)"
-                                        enabled: !backend.busy
-                                        onClicked: openConfirm("Archiwizuj osierocone prefiksy", "Kopia zapasowa .bak_<data>", "Przeniesie prefiksy po odinstalowanych grach do kopii .bak_<data> (przy zamknietym Steam). AppID 480 jest pomijany.", "", false, function() { backend.archiveOrphans() })
+                                        iconName: "archive"; text: "Archiwizuj (.bak)"; enabled: !backend.busy
+                                        onClicked: openConfirm("Archiwizuj osierocone prefiksy", "Kopia zapasowa .bak_<data>", "Przeniesie prefiksy po odinstalowanych grach do kopii .bak_<data> (przy zamkniętym Steam). AppID 480 jest pomijany.", "", false, function() { backend.archiveOrphans() })
                                     }
                                 }
                                 Repeater {
-                                    model: ((reportData.fixes && reportData.fixes.orphan_compatdirs) ? reportData.fixes.orphan_compatdirs : []).slice(0, 8)
+                                    model: (win.fixesInfo.orphan_compatdirs || []).slice(0, 8)
                                     delegate: Text { text: "• AppID " + modelData.appid + "  (" + win.fmtBytes(modelData.size_bytes) + ")  —  " + modelData.path; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
                                 }
                             }
                         }
 
-                        // Kernel Error Log Viewer
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
-                            implicitHeight: klCol.implicitHeight + 28
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                            implicitHeight: klCol.implicitHeight + 32
                             ColumnLayout {
                                 id: klCol; anchors.fill: parent; anchors.margins: 16; spacing: 10
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: "Bledy jadra i GPU (journalctl -k -b)"; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
-                                    ActionBtn { text: "Zaladuj logi jadra"; enabled: !backend.busy; onClicked: backend.loadKernelLogs() }
+                                    Layout.fillWidth: true; spacing: 10
+                                    IconBadge { iconName: "terminal"; tint: theme.accent; boxSize: 32; iconSize: 16 }
+                                    Text { text: "Błędy jądra i GPU (journalctl -k -b)"; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
+                                    ActionBtn { iconName: "refresh"; text: "Załaduj logi jądra"; enabled: !backend.busy; onClicked: backend.loadKernelLogs() }
                                 }
                                 Rectangle {
-                                    Layout.fillWidth: true; height: 180; radius: 8; color: theme.bg; border.color: theme.border; border.width: 1
+                                    Layout.fillWidth: true; height: 185; radius: 9; color: theme.bg; border.color: theme.border; border.width: 1
                                     ScrollView {
-                                        anchors.fill: parent; anchors.margins: 8; clip: true
+                                        anchors.fill: parent; anchors.margins: 10; clip: true
                                         TextArea { readOnly: true; text: win.kernelLogText; color: theme.text; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; background: Rectangle { color: "transparent" } }
                                     }
                                 }
@@ -974,243 +1302,293 @@ ApplicationWindow {
                     }
                 }
 
-                // === 4: LIVE TESTS ===
+                // === 4: TESTY NA ŻYWO ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
                         RowLayout {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            Text { text: "Rownolegle testy Go: Vulkan, OpenGL, zapis bibliotek, GPU, Wayland/Audio/Polkit, limity, TLS i siec Steam."; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true }
-                            ActionBtn { text: "Uruchom testy"; primary: true; enabled: !backend.busy; onClicked: backend.runAllTests() }
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; spacing: 12
+                            Text { text: "Równoległe testy Go: Vulkan, OpenGL, zapis bibliotek, GPU, Wayland/Audio/Polkit, limity, TLS i sieć Steam."; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true }
+                            ActionBtn { iconName: "activity"; text: "Uruchom testy"; primary: true; enabled: !backend.busy; onClicked: backend.runAllTests() }
                         }
                         GridLayout {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
                             columns: 2; rowSpacing: 14; columnSpacing: 14
                             Repeater {
                                 model: testResults
                                 delegate: Card {
-                                    Layout.fillWidth: true; implicitHeight: tCol.implicitHeight + 28
+                                    Layout.fillWidth: true; implicitHeight: tCol.implicitHeight + 30
                                     ColumnLayout {
-                                        id: tCol; anchors.fill: parent; anchors.margins: 15; spacing: 6
+                                        id: tCol; anchors.fill: parent; anchors.margins: 15; spacing: 7
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
-                                            Text { text: modelData.name; color: theme.text; font.bold: true; font.pixelSize: 14; Layout.fillWidth: true }
-                                            Pill { label: (modelData.duration_ms || 0) + " ms"; badgeColor: theme.accent2 }
+                                            IconBadge { iconName: modelData.status === "OK" ? "check" : (modelData.status === "BLAD" ? "alert" : "activity"); tint: win.statusColor(modelData.status); boxSize: 30; iconSize: 15 }
+                                            Text { text: modelData.name; color: theme.text; font.bold: true; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                                            Pill { iconName: "zap"; label: (modelData.duration_ms || 0) + " ms"; badgeColor: theme.accent2 }
                                             Pill { label: modelData.status; badgeColor: win.statusColor(modelData.status) }
                                         }
                                         Text { text: modelData.summary; color: theme.accent; font.bold: true; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                        Text { text: modelData.details; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                                        Rectangle {
+                                            Layout.fillWidth: true; implicitHeight: td.implicitHeight + 12; radius: 7; color: theme.bg
+                                            Text { id: td; anchors.fill: parent; anchors.margins: 6; text: modelData.details; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                                        }
                                     }
+                                }
+                            }
+                        }
+                        Card {
+                            visible: testResults.length === 0
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            height: 110
+                            RowLayout {
+                                anchors.centerIn: parent; spacing: 14
+                                IconBadge { iconName: "activity"; tint: theme.accent; boxSize: 44; iconSize: 22 }
+                                ColumnLayout {
+                                    spacing: 2
+                                    Text { text: "Testy jeszcze nie zostały uruchomione"; color: theme.text; font.bold: true; font.pixelSize: 14 }
+                                    Text { text: "Kliknij „Uruchom testy”, aby sprawdzić GPU, dyski, Wayland i sieć Steam w kilkadziesiąt ms."; color: theme.muted; font.pixelSize: 12 }
                                 }
                             }
                         }
                     }
                 }
 
-                // === 5: MISSING EXE ===
+                // === 5: BRAK .EXE ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: exC.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: exC.implicitHeight + 36
                             ColumnLayout {
-                                id: exC; anchors.fill: parent; anchors.margins: 18; spacing: 10
-                                Text { text: "Wklej pelna sciezke z bledu 'Missing game executable'"; color: theme.text; font.bold: true; font.pixelSize: 15 }
+                                id: exC; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                RowLayout {
+                                    spacing: 12
+                                    IconBadge { iconName: "search-file"; tint: theme.accent; boxSize: 36; iconSize: 18 }
+                                    ColumnLayout {
+                                        spacing: 1
+                                        Text { text: "Diagnostyka „Missing game executable”"; color: theme.text; font.bold: true; font.pixelSize: 15 }
+                                        Text { text: "Wykrywa różnice wielkości liter na ext4/btrfs, wstrzymane pobieranie, pusty folder oraz brak Protona."; color: theme.muted; font.pixelSize: 12 }
+                                    }
+                                }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 10
-                                    TextField {
-                                        id: exeInp; Layout.fillWidth: true
-                                        placeholderText: "/home/user/.local/share/Steam/steamapps/common/Sniper Elite 4/Launcher/SniperElite4.exe"
-                                        color: theme.text; placeholderTextColor: theme.muted; font.family: "monospace"
-                                        background: Rectangle { color: theme.cardAlt; border.color: theme.border; border.width: 1; radius: 10 }
-                                        leftPadding: 14; rightPadding: 14; implicitHeight: 40
-                                        onAccepted: backend.checkMissingExe(text)
+                                    Rectangle {
+                                        Layout.fillWidth: true; height: 40; radius: 10
+                                        color: theme.bg; border.color: theme.border; border.width: 1
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                                            VecIcon { name: "folder"; size: 15; color: theme.muted }
+                                            TextInput {
+                                                id: exeInp; Layout.fillWidth: true
+                                                color: theme.text; font.family: "monospace"; font.pixelSize: 12; clip: true
+                                                onAccepted: backend.checkMissingExe(text)
+                                                Text {
+                                                    visible: !parent.text
+                                                    text: "/home/user/.local/share/Steam/steamapps/common/Sniper Elite 4/Launcher/SniperElite4.exe"
+                                                    color: theme.muted; font.family: "monospace"; font.pixelSize: 12
+                                                    elide: Text.ElideMiddle; width: parent.width
+                                                }
+                                            }
+                                        }
                                     }
-                                    ActionBtn { text: "Diagnozuj"; primary: true; height: 40; enabled: !backend.busy; onClicked: backend.checkMissingExe(exeInp.text) }
+                                    ActionBtn { iconName: "search"; text: "Diagnozuj"; primary: true; height: 40; enabled: !backend.busy; onClicked: backend.checkMissingExe(exeInp.text) }
                                 }
                             }
                         }
                         Card {
                             visible: Boolean(exeResult && exeResult.findings && exeResult.findings.length > 0)
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
-                            implicitHeight: erC.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                            implicitHeight: erC.implicitHeight + 36
                             ColumnLayout {
-                                id: erC; anchors.fill: parent; anchors.margins: 18; spacing: 8
+                                id: erC; anchors.fill: parent; anchors.margins: 18; spacing: 9
                                 Repeater {
                                     model: (exeResult && exeResult.findings) ? exeResult.findings : []
                                     delegate: RowLayout {
                                         Layout.fillWidth: true; spacing: 10
-                                        Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity) }
+                                        Pill { label: modelData.severity; badgeColor: win.statusColor(modelData.severity); Layout.fillWidth: false; Layout.preferredWidth: implicitWidth }
                                         Text { text: modelData.message; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                     }
                                 }
                                 ActionBtn {
                                     visible: Boolean(exeResult && exeResult.matched_appid)
-                                    text: "Zweryfikuj w Steam (AppID " + (exeResult.matched_appid || "") + ")"
-                                    primary: true; Layout.topMargin: 8
+                                    iconName: "refresh"; text: "Zweryfikuj w Steam (AppID " + (exeResult.matched_appid || "") + ")"
+                                    primary: true; Layout.topMargin: 6
                                     onClicked: backend.validateGame(exeResult.matched_appid)
                                 }
-                                Text {
+                                Rectangle {
                                     visible: Boolean(exeResult && exeResult.exe_list && exeResult.exe_list.length > 0)
-                                    text: (exeResult && exeResult.exe_list) ? ("Znalezione .exe:\n" + exeResult.exe_list.join("\n")) : ""
-                                    color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+                                    Layout.fillWidth: true; implicitHeight: elTxt.implicitHeight + 14; radius: 8; color: theme.bg
+                                    Text { id: elTxt; anchors.fill: parent; anchors.margins: 7; text: (exeResult && exeResult.exe_list) ? ("Znalezione .exe:\n" + exeResult.exe_list.join("\n")) : ""; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
                                 }
                             }
                         }
                     }
                 }
 
-                // === 6: UPDATES & CONFIG ===
+                // === 6: AKTUALIZACJE I OPCJE ===
                 ScrollView {
                     clip: true; contentWidth: availableWidth
                     ColumnLayout {
                         width: parent.width; spacing: 16
                         Item { height: 8 }
 
-                        // Auto-Update Card
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: upCol.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: upCol.implicitHeight + 36
                             ColumnLayout {
-                                id: upCol; anchors.fill: parent; anchors.margins: 18; spacing: 10
+                                id: upCol; anchors.fill: parent; anchors.margins: 18; spacing: 12
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
+                                    Layout.fillWidth: true; spacing: 12
+                                    Image { source: backend.assetsBaseUrl + "/kscheck.svg"; sourceSize.width: 88; sourceSize.height: 88; width: 44; height: 44; smooth: true }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 2
-                                        Text { text: "Auto-Aktualizacja (GitHub Releases + SHA-256)"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                        Text { text: "Obecna: v" + backend.version + "  ·  Najnowsza: " + (updateInfo.latest_version ? ("v" + updateInfo.latest_version) : "nie sprawdzono"); color: theme.muted; font.pixelSize: 12 }
+                                        Text { text: "Auto-Aktualizacja (GitHub Releases + SHA-256)"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                        Text { text: "Zainstalowana: v" + backend.version + "  ·  Najnowsza: " + (updateInfo.latest_version ? ("v" + updateInfo.latest_version) : "nie sprawdzono"); color: theme.muted; font.pixelSize: 12; Layout.fillWidth: true }
                                     }
-                                    ActionBtn { text: "Sprawdz teraz"; enabled: !backend.busy; onClicked: backend.checkUpdates() }
+                                    ActionBtn { iconName: "refresh"; text: "Sprawdź teraz"; enabled: !backend.busy; onClicked: backend.checkUpdates() }
                                     ActionBtn {
-                                        text: "Zainstaluj aktualizacje"
-                                        primary: true
+                                        iconName: "download"; text: "Zainstaluj"; primary: true
                                         enabled: Boolean(!backend.busy && updateInfo && updateInfo.update_available)
-                                        onClicked: openConfirm("Auto-Aktualizacja kscheck", "Weryfikacja SHA-256", "Pobiera nowa binarke Go i interfejs QML z GitHub Releases.", "", false, function() { backend.applyUpdate() })
+                                        onClicked: openConfirm("Auto-Aktualizacja kscheck", "Weryfikacja SHA-256", "Pobiera nową binarkę Go oraz interfejs QML z GitHub Releases.", "", false, function() { backend.applyUpdate() })
                                     }
                                 }
-                                Text {
-                                    visible: Boolean(updateInfo && updateInfo.error)
-                                    text: updateInfo.error || ""
-                                    color: theme.warn; font.pixelSize: 12
-                                }
-                                Text {
+                                Text { visible: Boolean(updateInfo && updateInfo.error); text: updateInfo.error || ""; color: theme.warn; font.pixelSize: 12 }
+                                Rectangle {
                                     visible: Boolean(updateInfo && updateInfo.release_notes)
-                                    text: updateInfo.release_notes || ""
-                                    color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                    Layout.fillWidth: true; implicitHeight: rnTxt.implicitHeight + 16; radius: 9; color: theme.bg; border.color: theme.border; border.width: 1
+                                    Text { id: rnTxt; anchors.fill: parent; anchors.margins: 8; text: win.plainNotes(updateInfo.release_notes); color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                 }
-                                CheckBox {
-                                    text: "Automatycznie sprawdzaj aktualizacje przy uruchomieniu"
-                                    checked: configData.auto_check_updates !== false
-                                    onToggled: backend.setConfigValue("auto_check_updates", checked ? "true" : "false")
-                                    contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 44; radius: 10; color: theme.cardAlt
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        Text { text: "Automatycznie sprawdzaj aktualizacje przy starcie"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                                        ToggleSwitch { checked: configData.auto_check_updates !== false; onToggled: function(v) { backend.setConfigValue("auto_check_updates", v ? "true" : "false") } }
+                                    }
                                 }
                             }
                         }
 
-                        // Themes & Config
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                            implicitHeight: optCol.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26
+                            implicitHeight: optCol.implicitHeight + 36
                             ColumnLayout {
                                 id: optCol; anchors.fill: parent; anchors.margins: 18; spacing: 12
                                 RowLayout {
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: true; spacing: 12
+                                    IconBadge { iconName: "settings"; tint: theme.accent; boxSize: 36; iconSize: 18 }
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        Text { text: "Wyglad i Auto-Konfiguracja"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                        Text { text: backend.configPath; color: theme.muted; font.family: "monospace"; font.pixelSize: 11 }
+                                        Text { text: "Motyw wyglądu i Auto-Konfiguracja"; color: theme.text; font.bold: true; font.pixelSize: 15; Layout.fillWidth: true }
+                                        Text { text: backend.configPath; color: theme.muted; font.family: "monospace"; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
                                     }
-                                    ActionBtn { text: "Auto-wykryj i zapisz"; primary: true; enabled: !backend.busy; onClicked: backend.runAutoConfig() }
+                                    ActionBtn { iconName: "sparkle"; text: "Auto-wykryj i zapisz"; primary: true; enabled: !backend.busy; onClicked: backend.runAutoConfig() }
                                 }
                                 RowLayout {
                                     spacing: 8
                                     Repeater {
-                                        model: ["midnight", "aurora", "breeze", "emerald", "amber", "light"]
+                                        model: ["aurora", "midnight", "breeze", "emerald", "amber", "light"]
                                         delegate: Rectangle {
-                                            height: 36; width: 108; radius: 10
+                                            height: 40; width: 118; radius: 10
                                             readonly property var pal: win.palettes[modelData]
                                             readonly property bool isSel: win.activeTheme === modelData
-                                            color: isSel ? Qt.rgba(pal.accent.r, pal.accent.g, pal.accent.b, 0.2) : theme.cardAlt
+                                            color: isSel ? Qt.rgba(pal.accent.r, pal.accent.g, pal.accent.b, 0.18) : theme.cardAlt
                                             border.width: isSel ? 2 : 1
                                             border.color: isSel ? pal.accent : theme.border
                                             RowLayout {
-                                                anchors.centerIn: parent; spacing: 7
-                                                Rectangle { width: 12; height: 12; radius: 6; color: pal.accent }
+                                                anchors.centerIn: parent; spacing: 8
+                                                Rectangle { width: 14; height: 14; radius: 7; color: pal.accent; border.width: 1; border.color: "#ffffff44" }
                                                 Text { text: pal.label; color: theme.text; font.pixelSize: 12; font.bold: isSel }
                                             }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.activeTheme = modelData; backend.setConfigValue("theme", modelData) } }
                                         }
                                     }
                                 }
-                                CheckBox {
-                                    text: "Powiadomienia pulpitu (notify-send / kdialog)"
-                                    checked: Boolean(configData.notify_on_issues)
-                                    onToggled: backend.setConfigValue("notify_on_issues", checked ? "true" : "false")
-                                    contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 44; radius: 10; color: theme.cardAlt
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        Text { text: "Powiadomienia pulpitu (notify-send / kdialog)"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                                        ToggleSwitch { checked: Boolean(configData.notify_on_issues); onToggled: function(v) { backend.setConfigValue("notify_on_issues", v ? "true" : "false") } }
+                                    }
                                 }
-                                CheckBox {
-                                    text: "Pokazuj jako INFO poprawne pliki steam_appid.txt"
-                                    checked: Boolean(configData.show_benign_steam_appid)
-                                    onToggled: backend.setConfigValue("show_benign_steam_appid", checked ? "true" : "false")
-                                    contentItem: Text { text: parent.text; color: theme.text; leftPadding: 28; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 44; radius: 10; color: theme.cardAlt
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        Text { text: "Pokazuj jako INFO poprawne pliki steam_appid.txt"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                                        ToggleSwitch { checked: Boolean(configData.show_benign_steam_appid); onToggled: function(v) { backend.setConfigValue("show_benign_steam_appid", v ? "true" : "false") } }
+                                    }
                                 }
                             }
                         }
 
-                        // KDE / systemd
                         Card {
-                            Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
-                            implicitHeight: intCol.implicitHeight + 32
+                            Layout.fillWidth: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
+                            implicitHeight: intCol.implicitHeight + 36
                             ColumnLayout {
                                 id: intCol; anchors.fill: parent; anchors.margins: 18; spacing: 12
-                                Text { text: "Integracja KDE Plasma / systemd"; color: theme.text; font.bold: true; font.pixelSize: 15 }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 12
-                                    Text { text: "Skrot w menu aplikacji KDE (kscheck.desktop):"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                                    Pill { label: backend.desktopInstalled ? "DODANY" : "BRAK"; badgeColor: backend.desktopInstalled ? theme.ok : theme.muted }
-                                    ActionBtn { text: backend.desktopInstalled ? "Usun" : "Dodaj"; onClicked: backend.toggleDesktopEntry() }
+                                RowLayout { spacing: 10
+                                    IconBadge { iconName: "shield"; tint: theme.accent2; boxSize: 32; iconSize: 16 }
+                                    Text { text: "Integracja KDE Plasma / systemd"; color: theme.text; font.bold: true; font.pixelSize: 15 }
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 12
-                                    Text { text: "Harmonogram sprawdzania (systemd --user, co " + (configData.auto_check_hours || 6) + "h):"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                                    Pill { label: backend.timerInstalled ? "AKTYWNY" : "WYLACZONY"; badgeColor: backend.timerInstalled ? theme.ok : theme.muted }
-                                    ActionBtn { text: backend.timerInstalled ? "Usun" : "Wlacz"; enabled: !backend.busy; onClicked: backend.toggleTimer() }
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 50; radius: 10; color: theme.cardAlt
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 12; spacing: 12
+                                        Text { text: "Skrót w menu aplikacji KDE (kscheck.desktop)"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                                        Pill { label: backend.desktopInstalled ? "DODANY" : "BRAK"; badgeColor: backend.desktopInstalled ? theme.ok : theme.muted }
+                                        ActionBtn { text: backend.desktopInstalled ? "Usuń" : "Dodaj"; height: 32; onClicked: backend.toggleDesktopEntry() }
+                                    }
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 50; radius: 10; color: theme.cardAlt
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 12; spacing: 12
+                                        Text { text: "Harmonogram sprawdzania (systemd --user, co " + (configData.auto_check_hours || 6) + "h)"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                                        Pill { label: backend.timerInstalled ? "AKTYWNY" : "WYŁĄCZONY"; badgeColor: backend.timerInstalled ? theme.ok : theme.muted }
+                                        ActionBtn { text: backend.timerInstalled ? "Usuń" : "Włącz"; height: 32; enabled: !backend.busy; onClicked: backend.toggleTimer() }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // === 7: LOGS & ENCYCLOPEDIA ===
+                // === 7: LOGI I ENCYKLOPEDIA ===
                 ColumnLayout {
                     spacing: 12
                     RowLayout {
-                        Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 18; spacing: 8
-                        ActionBtn { text: "Logi i raporty"; primary: win.logSubTab === 0; onClicked: win.logSubTab = 0 }
-                        ActionBtn { text: "Encyklopedia bledow"; primary: win.logSubTab === 1; onClicked: win.logSubTab = 1 }
+                        Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.topMargin: 18; spacing: 8
+                        ActionBtn { iconName: "terminal"; text: "Logi i raporty"; primary: win.logSubTab === 0; onClicked: win.logSubTab = 0 }
+                        ActionBtn { iconName: "book"; text: "Encyklopedia błędów"; primary: win.logSubTab === 1; onClicked: win.logSubTab = 1 }
                         Item { Layout.fillWidth: true }
-                        ActionBtn { visible: win.logSubTab === 0; text: "Eksportuj raport"; onClicked: backend.exportReport() }
-                        ActionBtn { visible: win.logSubTab === 0; text: "Archiwizuj ~/steam-*.log"; onClicked: backend.archiveLogs() }
+                        ActionBtn { visible: win.logSubTab === 0; iconName: "download"; text: "Eksportuj raport"; onClicked: backend.exportReport() }
+                        ActionBtn { visible: win.logSubTab === 0; iconName: "archive"; text: "Archiwizuj logi"; onClicked: backend.archiveLogs() }
                     }
                     RowLayout {
                         visible: win.logSubTab === 0
-                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24; spacing: 14
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24; spacing: 14
                         Card {
-                            Layout.preferredWidth: 290; Layout.fillHeight: true
+                            Layout.preferredWidth: 300; Layout.fillHeight: true
                             ListView {
                                 anchors.fill: parent; anchors.margins: 8; spacing: 4; clip: true
                                 model: logsList
                                 delegate: Rectangle {
-                                    width: ListView.view.width; height: 46; radius: 8; color: lm.containsMouse ? theme.cardAlt : "transparent"
-                                    ColumnLayout {
-                                        anchors.fill: parent; anchors.margins: 7; spacing: 1
-                                        Text { text: modelData.label; color: theme.text; font.pixelSize: 12; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                                        Text { text: win.fmtBytes(modelData.size); color: theme.muted; font.pixelSize: 10 }
+                                    width: ListView.view.width; height: 48; radius: 8; color: lm.containsMouse ? theme.cardAlt : "transparent"
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.margins: 8; spacing: 9
+                                        VecIcon { name: "terminal"; size: 14; color: theme.accent }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { text: modelData.label; color: theme.text; font.pixelSize: 12; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                            Text { text: win.fmtBytes(modelData.size); color: theme.muted; font.pixelSize: 10 }
+                                        }
                                     }
                                     MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: backend.loadLogFile(modelData.path) }
                                 }
@@ -1221,26 +1599,33 @@ ApplicationWindow {
                             ColumnLayout {
                                 anchors.fill: parent; anchors.margins: 14; spacing: 8
                                 Text { text: win.viewerTitle; color: theme.accent; font.bold: true; font.pixelSize: 13 }
-                                ScrollView {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-                                    TextArea { readOnly: true; text: win.viewerBody; color: theme.text; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; background: Rectangle { color: "transparent" } }
+                                Rectangle {
+                                    Layout.fillWidth: true; Layout.fillHeight: true; radius: 8; color: theme.bg; border.color: theme.border; border.width: 1
+                                    ScrollView {
+                                        anchors.fill: parent; anchors.margins: 8; clip: true
+                                        TextArea { readOnly: true; text: win.viewerBody; color: theme.text; font.family: "monospace"; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; background: Rectangle { color: "transparent" } }
+                                    }
                                 }
                             }
                         }
                     }
                     ScrollView {
                         visible: win.logSubTab === 1
-                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 24
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 26; Layout.rightMargin: 26; Layout.bottomMargin: 24
                         clip: true; contentWidth: availableWidth
                         ColumnLayout {
                             width: parent.width; spacing: 12
                             Repeater {
                                 model: encyclopedia
                                 delegate: Card {
-                                    Layout.fillWidth: true; implicitHeight: ec.implicitHeight + 28
+                                    Layout.fillWidth: true; implicitHeight: ec.implicitHeight + 30
                                     ColumnLayout {
-                                        id: ec; anchors.fill: parent; anchors.margins: 15; spacing: 5
-                                        Text { text: modelData.title; color: theme.accent; font.bold: true; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        id: ec; anchors.fill: parent; anchors.margins: 16; spacing: 5
+                                        RowLayout {
+                                            spacing: 10
+                                            IconBadge { iconName: "book"; tint: theme.accent; boxSize: 28; iconSize: 14 }
+                                            Text { text: modelData.title; color: theme.accent; font.bold: true; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        }
                                         Text { text: modelData.summary; color: theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Repeater {
                                             model: modelData.body || []
@@ -1254,15 +1639,16 @@ ApplicationWindow {
                 }
             }
 
-            // Bottom Progress Bar
+            // Bottom Progress Bar Strip
             Rectangle {
-                Layout.fillWidth: true; height: 38; color: theme.sidebar
+                Layout.fillWidth: true; height: 40; color: theme.sidebar
                 Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: theme.border }
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 22; anchors.rightMargin: 22; spacing: 14
+                    anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24; spacing: 14
+                    Rectangle { width: 8; height: 8; radius: 4; color: backend.busy ? theme.accent : theme.ok }
                     Text { text: backend.progressText; color: theme.muted; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
                     Rectangle {
-                        width: 210; height: 7; radius: 4; color: theme.border
+                        width: 220; height: 7; radius: 4; color: theme.border
                         Rectangle {
                             width: parent.width * backend.progressValue; height: parent.height; radius: 4
                             gradient: Gradient {
@@ -1278,7 +1664,7 @@ ApplicationWindow {
         }
     }
 
-    // ---- Sleek Confirmation / Polkit Root Preview Modal ----
+    // ---- Confirmation / Polkit Root Preview Modal ----
     Rectangle {
         id: confirmOverlay
         visible: false
@@ -1287,20 +1673,20 @@ ApplicationWindow {
         z: 100
         MouseArea { anchors.fill: parent }
         Card {
-            width: Math.min(560, parent.width - 60)
+            width: Math.min(580, parent.width - 60)
             implicitHeight: mc.implicitHeight + 44
             anchors.centerIn: parent
             border.color: win.modalNeedsRoot ? theme.warn : theme.borderHi
             ColumnLayout {
                 id: mc; anchors.fill: parent; anchors.margins: 22; spacing: 12
                 RowLayout {
-                    spacing: 10
-                    Pill {
-                        visible: win.modalNeedsRoot
-                        label: "ROOT / POLKIT"
-                        badgeColor: theme.warn
+                    spacing: 12
+                    IconBadge { iconName: win.modalNeedsRoot ? "lock" : "shield"; tint: win.modalNeedsRoot ? theme.warn : theme.accent; boxSize: 38; iconSize: 19 }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Pill { visible: win.modalNeedsRoot; label: "ROOT / POLKIT"; badgeColor: theme.warn }
+                        Text { text: win.modalTitle; color: theme.text; font.bold: true; font.pixelSize: 17; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     }
-                    Text { text: win.modalTitle; color: theme.text; font.bold: true; font.pixelSize: 17; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 Text { visible: Boolean(win.modalSubtitle); text: win.modalSubtitle; color: theme.accent; font.pixelSize: 12; font.bold: true }
                 Text { text: win.modalBody; color: theme.muted; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -1311,14 +1697,15 @@ ApplicationWindow {
                 }
                 Text {
                     visible: win.modalNeedsRoot
-                    text: "Po kliknieciu system otworzy natywne okno uwierzytelniania administratora (Polkit / pkexec). Aplikacja nie zapisuje ani nie widzi Twojego hasla."
+                    text: "System otworzy natywne okno uwierzytelniania administratora (Polkit / pkexec). Aplikacja nie widzi ani nie zapisuje Twojego hasła."
                     color: theme.muted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignRight; spacing: 10
                     ActionBtn { text: "Anuluj"; onClicked: confirmOverlay.visible = false }
                     ActionBtn {
-                        text: win.modalNeedsRoot ? "Autoryzuj i wykonaj" : "Potwierdz"
+                        iconName: win.modalNeedsRoot ? "lock" : "check"
+                        text: win.modalNeedsRoot ? "Autoryzuj i wykonaj" : "Potwierdź"
                         primary: true
                         onClicked: { confirmOverlay.visible = false; if (win.modalCallback) win.modalCallback() }
                     }
@@ -1332,9 +1719,14 @@ ApplicationWindow {
         visible: win.toastVisible
         z: 120
         anchors.right: parent.right; anchors.bottom: parent.bottom
-        anchors.rightMargin: 24; anchors.bottomMargin: 52
-        width: Math.min(460, tt.implicitWidth + 36); height: 42; radius: 11
+        anchors.rightMargin: 24; anchors.bottomMargin: 54
+        width: Math.min(460, toastRow.implicitWidth + 30); height: 42; radius: 11
         color: theme.card; border.width: 1; border.color: win.statusColor(win.toastLevel)
-        Text { id: tt; anchors.centerIn: parent; text: win.toastText; color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; width: Math.min(420, implicitWidth) }
+        RowLayout {
+            id: toastRow
+            anchors.centerIn: parent; spacing: 8
+            VecIcon { name: win.toastLevel === "OK" ? "check" : "alert"; size: 15; color: win.statusColor(win.toastLevel) }
+            Text { text: win.toastText; color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; Layout.maximumWidth: 390 }
+        }
     }
 }

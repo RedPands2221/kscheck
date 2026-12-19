@@ -22,6 +22,7 @@ from typing import Any, List, Optional, Tuple
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
 
 
 def _find_go_bin() -> str:
@@ -72,6 +73,20 @@ def _find_icon_path() -> Optional[Path]:
     return None
 
 
+def _find_assets_dir() -> Path:
+    here = Path(__file__).resolve().parent
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    candidates = [
+        here / "assets",
+        here.parent / "share" / "kscheck" / "assets",
+        home / ".local" / "share" / "kscheck" / "assets",
+    ]
+    for p in candidates:
+        if p.is_dir():
+            return p
+    return here / "assets"
+
+
 class GoBridge(QObject):
     stateChanged = Signal()
     busyChanged = Signal()
@@ -84,14 +99,17 @@ class GoBridge(QObject):
     logAdded = Signal(str, str)
     toastRequested = Signal(str, str)
 
-    def __init__(self, go_bin: str, dry_run: bool = False) -> None:
+    def __init__(self, go_bin: str, assets_dir: Path, dry_run: bool = False) -> None:
         super().__init__()
         self._bin = go_bin
+        self._assets_dir = assets_dir.resolve()
+        self._assets_url = QUrl.fromLocalFile(str(self._assets_dir)).toString().rstrip("/")
+        self._svg_cache: dict[str, str] = {}
         self._dry_run = dry_run
         self._busy = False
         self._progress_value = 0.0
         self._progress_text = "Gotowe"
-        self._version = "3.0.0"
+        self._version = "3.1.0"
         self._report_json = "{}"
         self._tests_json = "[]"
         self._exe_result_json = "{}"
@@ -161,6 +179,36 @@ class GoBridge(QObject):
     @Property(str, notify=stateChanged)
     def version(self) -> str:
         return self._version
+
+    @Property(str, constant=True)
+    def assetsBaseUrl(self) -> str:
+        return self._assets_url
+
+    @Slot(str, str, result=str)
+    def iconUrl(self, name: str, color_hex: str) -> str:
+        import urllib.parse
+        clean = "".join(ch for ch in name if ch.isalnum() or ch == "-")
+        if not clean:
+            return ""
+        col = color_hex.strip()
+        if len(col) == 9 and col.startswith("#"):
+            # Qt #AARRGGBB -> #RRGGBB
+            col = "#" + col[3:]
+        if not (len(col) == 7 and col.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in col[1:])):
+            col = "#e6edf5"
+        key = f"{clean}:{col}"
+        if key in self._svg_cache:
+            return self._svg_cache[key]
+        p = self._assets_dir / "icons" / f"{clean}.svg"
+        if not p.is_file():
+            return ""
+        try:
+            svg = p.read_text(encoding="utf-8").replace("#ffffff", col)
+            url = "data:image/svg+xml;utf8," + urllib.parse.quote(svg, safe="")
+            self._svg_cache[key] = url
+            return url
+        except OSError:
+            return ""
 
     @Property(bool, notify=busyChanged)
     def busy(self) -> bool:
@@ -661,12 +709,14 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(prog="kscheck-gui", description="Nowoczesny panel Qt6/QML v3 dla kscheck (Go)")
     ap.add_argument("--dry-run", action="store_true", help="Tryb symulacji — bez zadnych zmian")
+    ap.add_argument("--page", type=int, default=0, help="Otworz konkretna zakladke (0-7)")
+    ap.add_argument("--screenshot", default="", help="Zapisz zrzut okna do pliku PNG i zamknij")
     ap.add_argument("--quit-after-ms", type=int, default=0, help="Zamknij okno po N ms (test)")
     args = ap.parse_args()
 
     app = QGuiApplication(sys.argv)
     app.setApplicationName("kscheck")
-    app.setApplicationDisplayName("kscheck v3 — Steam, Proton & Linux Core")
+    app.setApplicationDisplayName("kscheck — Steam, Proton & Linux Core")
     app.setOrganizationName("kscheck")
     app.setDesktopFileName("kscheck")
 
@@ -674,14 +724,30 @@ def main() -> int:
     if icon_p is not None:
         app.setWindowIcon(QIcon(str(icon_p)))
 
-    bridge = GoBridge(_find_go_bin(), dry_run=args.dry_run)
+    bridge = GoBridge(_find_go_bin(), _find_assets_dir(), dry_run=args.dry_run)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", bridge)
     engine.load(QUrl.fromLocalFile(str(_find_qml_path())))
     if not engine.rootObjects():
         return 1
 
-    if args.quit_after_ms > 0:
+    root = engine.rootObjects()[0]
+    if 0 <= args.page <= 7:
+        root.setProperty("currentPage", args.page)
+
+    if args.screenshot:
+        def _grab() -> None:
+            try:
+                if isinstance(root, QQuickWindow):
+                    root.grabWindow().save(args.screenshot)
+                else:
+                    screen = app.primaryScreen()
+                    if screen is not None:
+                        screen.grabWindow(root.winId()).save(args.screenshot)
+            finally:
+                app.quit()
+        QTimer.singleShot(args.quit_after_ms if args.quit_after_ms > 0 else 1600, _grab)
+    elif args.quit_after_ms > 0:
         QTimer.singleShot(args.quit_after_ms, app.quit)
 
     return app.exec()

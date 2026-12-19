@@ -51,7 +51,7 @@ func LocalBinDir() string {
 }
 
 func ValidThemes() []string {
-	return []string{"midnight", "aurora", "breeze", "emerald", "amber", "light"}
+	return []string{"aurora", "midnight", "breeze", "emerald", "amber", "light"}
 }
 
 func Default() types.Config {
@@ -69,7 +69,7 @@ func Default() types.Config {
 		SkipAppIDs:           []string{types.DefaultSpacewarSkipID},
 		ArchiveLogsDays:      7,
 		ShowBenignSteamAppID: false,
-		Theme:                "midnight",
+		Theme:                "aurora",
 	}
 }
 

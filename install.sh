@@ -74,17 +74,19 @@ verify_sha256() {
 
 if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/dist/${ASSET_BIN}" && -f "${SCRIPT_DIR}/kscheck-gui" ]]; then
   cp "${SCRIPT_DIR}/dist/${ASSET_BIN}" "${BIN_DIR}/kscheck"
-  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets"
+  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets/icons"
   cp "${SCRIPT_DIR}/kscheck-gui" "${APP_DIR}/kscheck-gui"
   cp "${SCRIPT_DIR}/ui/main.qml" "${APP_DIR}/ui/main.qml"
   cp "${SCRIPT_DIR}/assets/kscheck.svg" "${APP_DIR}/assets/kscheck.svg"
+  cp "${SCRIPT_DIR}/assets/icons/"*.svg "${APP_DIR}/assets/icons/"
 elif [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/go.mod" ]] && command -v go >/dev/null 2>&1; then
   echo "[INFO] Kompiluje kscheck (Go) lokalnie..."
   (cd "$SCRIPT_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${BIN_DIR}/kscheck" ./cmd/kscheck)
-  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets"
+  mkdir -p "${APP_DIR}/ui" "${APP_DIR}/assets/icons"
   cp "${SCRIPT_DIR}/kscheck-gui" "${APP_DIR}/kscheck-gui"
   cp "${SCRIPT_DIR}/ui/main.qml" "${APP_DIR}/ui/main.qml"
   cp "${SCRIPT_DIR}/assets/kscheck.svg" "${APP_DIR}/assets/kscheck.svg"
+  cp "${SCRIPT_DIR}/assets/icons/"*.svg "${APP_DIR}/assets/icons/"
 else
   echo "[INFO] Pobieram najnowsze wydanie kscheck z GitHub Releases (${GO_ARCH})..."
   download "${REL_BASE}/SHA256SUMS" "${TMP_DIR}/SHA256SUMS"

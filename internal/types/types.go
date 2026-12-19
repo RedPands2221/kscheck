@@ -2,7 +2,7 @@ package types
 
 const (
 	AppName                = "kscheck"
-	Version                = "3.0.0"
+	Version                = "3.1.0"
 	RepoOwner              = "RedPands2221"
 	RepoName               = "kscheck"
 	RepoURL                = "https://github.com/RedPands2221/kscheck"
